@@ -1,10 +1,13 @@
+"""Wrapper class for calling the Outlier Banff proc and processing the results for a Processor job step."""
+from typing import ClassVar
+
 import banff.exceptions
 from banff import outlier
 from banff._log import log_levels
 
 # Import must be absolute in order to ensure all modules reference the same global _c_handlers
 import banffprocessor.processor_logger as plg
-from banffprocessor.exceptions import ProcessorInputParameterError
+from banffprocessor.exceptions import MetadataError, ProcessorInputParameterError
 from banffprocessor.metadata.models.outlierspecs import Outlierspecs
 from banffprocessor.nls import _
 from banffprocessor.procedures import factory
@@ -20,7 +23,8 @@ log_lcl = plg.get_processor_child_logger("outlier")
 class Outlier:
     """Implements the Outlier Banff procedure as a `:class:banffprocessor.procedures.procedure_interface`."""
 
-    output_tables: tuple[str] = ("outlier_status", "outsummary")
+    output_tables: ClassVar[tuple[str]] = ("outlier_status", "outsummary")
+    registered_proc_names: ClassVar[list[str]] = ["outlier"]
 
     @classmethod
     def execute(cls, processor_data: ProcessorData) -> int:
@@ -28,45 +32,36 @@ class Outlier:
         # alias the param name to shorten references
         bp = processor_data
         job_step = bp.current_job_step
-        outlier_spec = bp.metaobjects.get_specs_obj(Outlierspecs, job_step.specid)
+
+        outlier_spec: Outlierspecs = bp.metaobjects.get_specs_obj(Outlierspecs, job_step.specid)
+        if(outlier_spec is None):
+            msg = _("No OutlierSpecs records were found with specid {}.").format(job_step.specid)
+            log_lcl.error(msg)
+            raise MetadataError(msg)
 
         varlist = []
         with_varlist = []
         if(outlier_spec.varid is not None):
             varlist = bp.metaobjects.get_varlist_fieldids(outlier_spec.varid)
+            if(not varlist):
+                msg = _("No varlist records found under varid {}.").format(outlier_spec.varid)
+                log_lcl.error(msg)
+                raise MetadataError(msg)
         if(outlier_spec.withid is not None):
             with_varlist = bp.metaobjects.get_varlist_fieldids(outlier_spec.withid)
+            if(not with_varlist):
+                msg = _("No varlist records found under varid {}.").format(outlier_spec.withid)
+                log_lcl.error(msg)
+                raise MetadataError(msg)
 
-        # Choose the auxillary or historic file to use, depending on method
-        # currently aux and historic files use the same argument in the banff proc call
         indata_hist_param = None
-        # We only want to check for an extra data file if it was indicated in the metadata
-        if(outlier_spec.numDataSets == 2):
-            indata_aux = bp.get_dataset("indata_aux")
-            indata_hist = bp.get_dataset("indata_hist")
-
-            if(outlier_spec.method == "HISTORIC"):
-                if(indata_hist is not None):
-                    indata_hist_param = indata_hist
-                elif(indata_aux is not None):
-                    indata_hist_param = indata_aux
-                else:
-                    msg = _("Outlierspecs metadata table indicated two data sets for this step "
-                            "so HISTORIC outlier method expects one of historic data file "
-                            "or auxillary data file but neither were able to be loaded.")
-                    log_lcl.exception(msg)
-                    raise ProcessorInputParameterError(msg)
-            elif(outlier_spec.method in {"RATIO", "SIGMAP"}):
-                if(indata_aux is not None):
-                    indata_hist_param = indata_aux
-                elif(indata_hist is not None):
-                    indata_hist_param = indata_hist
-                else:
-                    msg = _("Outlierspecs metadata table indicated two data sets for this step "
-                            "so RATIO or SIGMAP outlier method expects one of auxillary data file "
-                            "or historic data file but neither were able to be loaded.")
-                    log_lcl.exception(msg)
-                    raise ProcessorInputParameterError(msg)
+        if outlier_spec.isHistMethod:
+            indata_hist_param = bp.get_dataset("indata_hist")
+            if indata_hist_param is None:
+                msg = _("Outlierspecs indicated this step uses a historical trend method "
+                        "but the historic data file was not found or otherwise unable to be loaded.")
+                log_lcl.error(msg)
+                raise ProcessorInputParameterError(msg)
 
         # Imputed_File should always have data by this point, but we'll make sure to pass None
         # instead of an empty table to the banff call just to make sure we don't pass an empty table
@@ -96,6 +91,8 @@ class Outlier:
                 method=outlier_spec.method,
                 side=outlier_spec.side,
                 sigma=outlier_spec.sigma,
+                lower_p=outlier_spec.lowerp,
+                upper_p=outlier_spec.upperp,
                 exclude_where_indata=bp.metaobjects.get_expression(outlier_spec.dataexclvar),
                 indata=imputed_file if imputed_file is not None and not table_empty(imputed_file) else None,
                 indata_hist=indata_hist_param,
@@ -128,4 +125,4 @@ class Outlier:
 
 def register(factory: factory) -> None:
     """Register this procedure class in the Banff processor procedure factory."""
-    factory.register("outlier", Outlier)
+    factory.register(Outlier.registered_proc_names, Outlier)

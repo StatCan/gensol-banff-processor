@@ -1,9 +1,14 @@
+"""Wrapper class for calling the EditStats Banff proc and processing the results for a Processor job step."""
+from typing import ClassVar
+
 import banff.exceptions
 from banff import editstat
 from banff._log import log_levels
 
-# Import must be absolute in order to ensure all modules reference the same global _c_handlers
 import banffprocessor.processor_logger as plg
+
+# Import must be absolute in order to ensure all modules reference the same global _c_handlers
+from banffprocessor.exceptions import MetadataError
 from banffprocessor.nls import _
 from banffprocessor.procedures import factory
 from banffprocessor.processor_data import ProcessorData
@@ -15,8 +20,9 @@ log_lcl = plg.get_processor_child_logger("editstats")
 class EditStats:
     """Implements the EditStats Banff procedure as a `:class:banffprocessor.procedures.procedure_interface`."""
 
-    output_tables: tuple[str] = ("outedit_applic", "outedit_status", "outglobal_status",
+    output_tables: ClassVar[tuple[str]] = ("outedit_applic", "outedit_status", "outglobal_status",
                                  "outk_edits_status", "outedits_reduced", "outvars_role")
+    registered_proc_names: ClassVar[list[str]] = ["editstats", "edit_stats", "editstat", "edit_stat"]
 
     @classmethod
     def execute(cls, processor_data: ProcessorData) -> int:
@@ -29,6 +35,10 @@ class EditStats:
         proc_edits = None
         if(job_step.editgroupid):
             proc_edits = bp.metaobjects.get_edits_string(job_step.editgroupid)
+            if(not proc_edits):
+                msg = _("EditGroupID {} was given but no edits were found under this ID.").format(job_step.editgroupid)
+                log_lcl.error(msg)
+                raise MetadataError(msg)
 
         # Form the kwargs parameter dict to specify the tables we want
         optional_outputs = {}
@@ -67,4 +77,4 @@ class EditStats:
 
 def register(factory: factory) -> None:
     """Register this procedure class in the Banff processor procedure factory."""
-    factory.register(["editstats", "edit_stats", "editstat", "edit_stat"], EditStats)
+    factory.register(EditStats.registered_proc_names, EditStats)

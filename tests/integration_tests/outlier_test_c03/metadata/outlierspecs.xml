@@ -2,7 +2,7 @@
 <banffProcessor>
 <outlierspecs>
 <specid>outlier_spec1</specid>
-<method>HISTORIC - two data sets</method>
+<method>HB - historical trend</method>
 <mei>2</mei>
 <mii>3</mii>
 <varid>v1</varid>

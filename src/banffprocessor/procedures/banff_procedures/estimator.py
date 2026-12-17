@@ -1,4 +1,5 @@
-"""Wrap Banff Estimator Procedure in Banff Processor Procedure."""
+"""Wrapper class for calling the Estimator Banff proc and processing the results for a Processor job step."""
+from typing import ClassVar
 
 import banff.exceptions
 import pyarrow as pa
@@ -7,7 +8,7 @@ from banff._log import log_levels
 
 # Import must be absolute in order to ensure all modules reference the same global _c_handlers
 import banffprocessor.processor_logger as plg
-from banffprocessor.exceptions import EmptyMetadataFileError
+from banffprocessor.exceptions import EmptyMetadataFileError, MetadataError
 from banffprocessor.metadata.models import estimators
 from banffprocessor.metadata.models.estimatorspecs import Estimatorspecs
 from banffprocessor.nls import _
@@ -24,7 +25,8 @@ log_lcl = plg.get_processor_child_logger("estimator")
 class Estimator:
     """Implements the Estimator Banff procedure as a `:class:banffprocessor.procedures.procedure_interface`."""
 
-    output_tables: tuple[str] = ("outacceptable", "outest_ef", "outest_lr", "outest_parm", "outrand_err")
+    output_tables: ClassVar[tuple[str]] = ("outacceptable", "outest_ef", "outest_lr", "outest_parm", "outrand_err")
+    registered_proc_names: ClassVar[list[str]] = ["estimator"]
 
     @classmethod
     def execute(cls, processor_data: ProcessorData) -> int:
@@ -32,16 +34,20 @@ class Estimator:
         # alias the param name to shorten references
         bp = processor_data
         job_step = bp.current_job_step
+
         estimator_spec = bp.metaobjects.get_specs_obj(Estimatorspecs, job_step.specid)
+        if(estimator_spec is None):
+            msg = _("No estimatorspecs records were found with specid {}.").format(job_step.specid)
+            log_lcl.error(msg)
+            raise MetadataError(msg)
 
         # Get the estimators to use
         proc_estimators = bp.metaobjects.get_estimators(estimator_spec.estimatorid)
 
         # Check that the list is not empty
         if(not proc_estimators):
-            msg = _("No Estimators were found under EstimatorID: {} for jobID: {} "
-                    "and seqno: {}").format(estimator_spec.estimatorid, job_step.jobid, job_step.seqno)
-            log_lcl.exception(msg)
+            msg = _("No Estimators were found under EstimatorID: {}.").format(estimator_spec.estimatorid)
+            log_lcl.error(msg)
             raise EmptyMetadataFileError(msg)
 
         fl_ac = True  # flag to control if outacceptable is requested
@@ -144,4 +150,4 @@ class Estimator:
 
 def register(factory: factory) -> None:
     """Register this procedure class in the Banff processor procedure factory."""
-    factory.register("estimator", Estimator)
+    factory.register(Estimator.registered_proc_names, Estimator)

@@ -1,3 +1,6 @@
+"""Wrapper class for calling a User Defined Proc and processing the results for a Processor job step."""
+from typing import ClassVar
+
 # Note that importing the Processor class directly leads to circular import (from banffprocessor.processor import Processor)
 import banffprocessor.processor as bpp
 
@@ -12,6 +15,8 @@ log_lcl = plg.get_processor_child_logger("jobproc")
 
 class JobProc:
     """Implements the execution of a new process block as a `:class:banffprocessor.procedures.procedure_interface`."""
+
+    registered_proc_names: ClassVar[list[str]] = ["job"]
 
     @classmethod
     def execute(cls, processor_data: ProcessorData) -> int:
@@ -50,4 +55,4 @@ class JobProc:
 
 def register(factory: factory) -> None:
     """Register this procedure class in the Banff processor procedure factory."""
-    factory.register("job", JobProc)
+    factory.register(JobProc.registered_proc_names, JobProc)

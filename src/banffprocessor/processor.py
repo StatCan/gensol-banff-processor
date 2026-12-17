@@ -1,3 +1,4 @@
+"""The main class for starting the processor, running the job loop and coordinating data processing."""
 import argparse
 import sys
 from argparse import RawTextHelpFormatter
@@ -51,8 +52,8 @@ class Processor:
 
     def __init__(self, input_params: ProcessorInput | None = None, initial_data: ProcessorData | None = None,
                  dbconn: duckdb.DuckDBPyConnection | None = None, indata: pa.Table | pd.DataFrame | None = None,
-                 indata_aux: pa.Table | pd.DataFrame | None = None, indata_hist: pa.Table | pd.DataFrame | None = None,
-                 instatus: pa.Table | pd.DataFrame | None = None, instatus_hist: pa.Table | pd.DataFrame | None = None) -> None:
+                 indata_hist: pa.Table | pd.DataFrame | None = None, instatus: pa.Table | pd.DataFrame | None = None,
+                 instatus_hist: pa.Table | pd.DataFrame | None = None) -> None:
         """Construct an instance of the Processor.
 
         :param input_params: The job's input parameters. This may instead be provided as a member
@@ -62,8 +63,6 @@ class Processor:
         :type initial_data: :class:`src.banffprocessor.processor_data.ProcessorData` | None, optional
         :param indata: The indata dataset, defaults to None
         :type indata: :class:`pyarrow.Table` | :class:`pandas.DataFrame` | None, optional
-        :param indata_aux: The indata_aux dataset, defaults to None
-        :type indata_aux: :class:`pyarrow.Table` | :class:`pandas.DataFrame` | None, optional
         :param indata_hist: The indata_hist dataset, defaults to None
         :type indata_hist: :class:`pyarrow.Table` | :class:`pandas.DataFrame` | None, optional
         :param instatus: The instatus dataset, defaults to None
@@ -88,7 +87,7 @@ class Processor:
         elif(not input_params):
             msg = _("Input parameters must be provided either via the input_params parameter "
                     "or as part of the input_params property of the initial_data ProcessorData object.")
-            log_lcl.exception(msg)
+            log_lcl.error(msg)
             raise ValueError(msg)
         else:
             self._dbconn = dbconn
@@ -128,11 +127,11 @@ class Processor:
                 # If we are here, we need unit_id and imputed_file
                 if(not self.processor_data.input_params.unit_id):
                     msg = _(msg).format("a unit_id")
-                    log_lcl.exception(msg)
+                    log_lcl.error(msg)
                     raise ProcessorInputParameterError(msg)
                 if(not indata and not self.processor_data.input_params.indata_filename):
                     msg = _(msg).format("an indata file")
-                    log_lcl.exception(msg)
+                    log_lcl.error(msg)
                     raise ProcessorInputParameterError(msg)
 
         # Input datasets
@@ -141,10 +140,6 @@ class Processor:
             self.processor_data.set_dataset(dataset_name, indata)
         elif(self.processor_data.input_params.indata_filename):
             self.processor_data.set_dataset_from_file(dataset_name, self.processor_data.input_params.indata_filename)
-
-        dataset_name = "indata_aux"
-        if(indata_aux is not None):
-            self.processor_data.set_dataset(dataset_name, indata_aux)
 
         dataset_name = "indata_hist"
         if(indata_hist is not None):
@@ -170,21 +165,18 @@ class Processor:
 
     @classmethod
     def from_file(cls, input_filepath: str | Path, indata: pa.Table | pd.DataFrame | None = None,
-                 indata_aux: pa.Table | pd.DataFrame | None = None, indata_hist: pa.Table | pd.DataFrame | None = None,
-                 instatus: pa.Table | pd.DataFrame | None = None, instatus_hist: pa.Table | pd.DataFrame | None = None,
-                 dbconn: duckdb.DuckDBPyConnection | None = None) -> "Processor":
+                 indata_hist: pa.Table | pd.DataFrame | None = None, instatus: pa.Table | pd.DataFrame | None = None,
+                 instatus_hist: pa.Table | pd.DataFrame | None = None, dbconn: duckdb.DuckDBPyConnection | None = None) -> "Processor":
         """Initialize a :class:`src.banffprocessor.processor.Processor` object from a JSON file.
 
-        :param input_filepath: The full path to the JSON file containing the input parameters
-            required to run the processor. The containing folder will be used as the
-            default location for required and optional files for the operation of the
-            processor. If a value is provided for an alternate filepath/folder parameter in
-            this file, that will be used instead of the containing folder.
+        :param input_filepath: The full, or relative to your current working directory, path
+            to the JSON file containing the input parameters required to run the processor.
+            The containing folder will be used as the default location for required and optional
+            files for the operation of the processor. If a value is provided for an alternate
+            filepath/folder parameter in this file, that will be used instead of the containing folder.
         :type input_filepath: str | pathlib.Path
         :param indata: The indata dataset, defaults to None
         :type indata: :class:`pyarrow.Table` | :class:`pandas.DataFrame` | None, optional
-        :param indata_aux: The indata_aux dataset, defaults to None
-        :type indata_aux: :class:`pyarrow.Table` | :class:`pandas.DataFrame` | None, optional
         :param indata_hist: The indata_hist dataset, defaults to None
         :type indata_hist: :class:`pyarrow.Table` | :class:`pandas.DataFrame` | None, optional
         :param instatus: The instatus dataset, defaults to None
@@ -199,8 +191,7 @@ class Processor:
         :rtype: :class:`src.banffprocessor.processor.Processor`
         """
         return cls(input_params=ProcessorInput.from_file(input_filepath), indata=indata,
-                   indata_aux=indata_aux, indata_hist=indata_hist, instatus=instatus,
-                   instatus_hist=instatus_hist, dbconn=dbconn)
+                   indata_hist=indata_hist, instatus=instatus, instatus_hist=instatus_hist, dbconn=dbconn)
 
     def _load_plugins(self) -> None:
         """Load all built-in banff procedures from their procedure classes in the project.
@@ -213,8 +204,7 @@ class Processor:
         """
         # Go through all the banff_procedures modules available
         for mod_name in banff_procedures.__all__:
-            # Get the module, check if has a register method, indicating it
-            # has plugins within, and if so, call the registration method
+            # Get the module, check if has a register method, indicating it has plugins within, and if so, call the registration method
             module = sys.modules["banffprocessor.procedures.banff_procedures." + mod_name]
             if(hasattr(module, "register")):
                 module.register(factory)
@@ -223,12 +213,15 @@ class Processor:
             msg = _("No explicit user plugins folder was set and no \\plugins "
                     "subfolder was found in the input folder. No plugins were loaded.")
             log_lcl.info(msg)
-            # If there is no plugins folder we can just return as the user likely didn't
-            # intend to include any plugins
+            # If there is no plugins folder we can just return as the user likely didn't intend to include any plugins
             return
 
         # Load all user plugins from the plugin_folder
-        loader.load_plugins(self.processor_data.input_params.user_plugins_folder)
+        try:
+            loader.load_plugins(self.processor_data.input_params.user_plugins_folder, log_lcl)
+        except ValueError:
+            log_lcl.warning(_("The plugin directory {} is not an existing directory. No plugins were loaded.").format(
+                self.processor_data.input_params.user_plugins_folder))
 
     def _prepare_status_file(self) -> None:
         """Process the initial status_file file as loaded from an instatus file.
@@ -240,6 +233,8 @@ class Processor:
         status_file_obj = self.processor_data.get_dataset("status_file", create_if_not_exist=True, ds_format="object")
         status_file_ds = status_file_obj.ds
 
+        root_jobid = self.processor_data.input_params.job_id
+
         if(status_file_ds is not None and not table_empty(status_file_ds)):
             job_id_label = None
             seqno_label = None
@@ -247,15 +242,15 @@ class Processor:
             # Create a table schema to ensure the jobid and seqno columns are correctly formatted
             new_schema = status_file_ds.schema
             for col in status_file_ds.column_names:
-                if(col.upper() in ["JOBID", "JOB_ID"]):
+                if col.upper() in ["JOBID", "JOB_ID"]:
                     job_id_label = col
 
                     # Make sure that the jobid column is the correct dtype
                     col_index = status_file_ds.column_names.index(col)
                     field = status_file_ds.field(col_index)
-                    if(field.type != pa.string()):
-                        new_schema = new_schema.set(col_index, pa.field(col, pa.string()))
-                elif(col.upper() == "SEQNO"):
+                    if(field.type != pa.large_string()):
+                        new_schema = new_schema.set(col_index, pa.field(col, pa.large_string()))
+                elif col.upper() == "SEQNO":
                     seqno_label = col
 
                     # Make sure that the seqno column is the correct dtype
@@ -271,62 +266,62 @@ class Processor:
             # If the user hasn't included jobid and seqno, add them now with empty values
             # Only jobid is expected but they are usually added as a pair
             if(job_id_label is None):
-                job_id_label = "JOBID"
-                if(seqno_label is None):
-                    seqno_label = "SEQNO"
-                status_file_ds = add_single_value_column(status_file_ds,
-                                                        job_id_label,
-                                                        self.processor_data.input_params.job_id,
-                                                        pa.string())
-                # Hypothetically possible for SEQNO to exist with no JOBID col
-                status_file_ds = add_single_value_column(status_file_ds, seqno_label, 0, pa.float32())
-            else:
+                # Regardless of if seqno exists as a column yet or not, clear it with 0's
                 if(seqno_label is None):
                     seqno_label = "SEQNO"
                     status_file_ds = add_single_value_column(status_file_ds, seqno_label, 0, pa.float32())
+                else:
+                    # Hypothetically possible for SEQNO to exist with no JOBID col
+                    status_file_ds = status_file_ds.set_column(
+                        status_file_ds.schema.get_field_index(seqno_label),
+                        "SEQNO",
+                        pa.array([0]*len(status_file_ds), pa.float32()),
+                    )
+                    seqno_label = "SEQNO" # just in case they had an oddly named column
 
-                new_job_id_col = []
-                new_seqno_col = []
-                change_flag = False
+                job_id_label = "JOBID"
+                status_file_ds = add_single_value_column(status_file_ds, job_id_label, root_jobid, pa.large_string())
+            else:
+                if job_id_label != "JOBID":
+                    status_file_ds = status_file_ds.rename_columns({job_id_label: "JOBID"})
+                    job_id_label = "JOBID"
+                if seqno_label is None:
+                    seqno_label = "SEQNO"
+                    status_file_ds = add_single_value_column(status_file_ds, seqno_label, 0, pa.float32())
+                elif seqno_label != "SEQNO":
+                    status_file_ds = status_file_ds.rename_columns({seqno_label: "SEQNO"})
+                    seqno_label = "SEQNO"
 
-                # Build new columns with unwanted values replaced with None
-                for i in range(len(status_file_ds)):
-                    job_id_val = status_file_ds[job_id_label][i].as_py()
-                    seqno_val = status_file_ds[seqno_label][i].as_py()
+                jobid_col = status_file_ds["JOBID"]
+                seqno_col = status_file_ds["SEQNO"]
 
-                    # If EITHER of JOBID or SEQNO are blank, treat both as blank regardless of the JOBID value
-                    # Also, for any JOBID/SEQNO pairs in which the JOBID is the same as the current
-                    # job_id input parameter, replace the values with null/empty to reduce
-                    # confusion of status records from previous job runs being included as if
-                    # they were results from the current job run
-                    if(job_id_val == self.processor_data.input_params.job_id or
-                       job_id_val is None or job_id_val.isspace() or seqno_val is None):
-                        new_job_id_col.append(None)
-                        new_seqno_col.append(None)
-                        change_flag = True
-                    else:
-                        new_job_id_col.append(job_id_val)
-                        new_seqno_col.append(seqno_val)
+                # Build our conditional masks
+                jobid_missing = pc.or_(pc.is_null(jobid_col), pc.equal(pc.utf8_trim_whitespace(jobid_col), ""))
+                seqno_missing = pc.or_(pc.is_null(seqno_col), pc.is_nan(seqno_col))
+                matches_curr_jobids = pc.is_in(jobid_col, pa.array(self.processor_data.metaobjects.curr_job_ids))
 
-                if(change_flag):
-                    col_index = status_file_ds.column_names.index(job_id_label)
-                    field = status_file_ds.field(col_index)
-                    status_file_ds = status_file_ds.set_column(col_index, field, pa.array(new_job_id_col, pa.string()))
-                    col_index = status_file_ds.column_names.index(seqno_label)
-                    field = status_file_ds.field(col_index)
-                    status_file_ds = status_file_ds.set_column(col_index, field, pa.array(new_seqno_col, pa.float32()))
+                # If either JOBID or SEQNO is missing, treat both as missing
+                # If the JOBID is found in the current job tree (i.e. root and all children) then wipe off the file as well
+                clear_mask = pc.or_(
+                    pc.or_(jobid_missing, seqno_missing),
+                    matches_curr_jobids,
+                )
 
-                #TODO: Implement support for process blocks
-                # Technically a user could have job_ids in their jobs file
-                # that differ from the input parameter job_id. However with the
-                # addition of process blocks it is somewhat difficult to parse
-                # which exact job_ids are relevant to the current job and which
-                # are extraneous.
+                status_file_ds = status_file_ds.set_column(
+                    status_file_ds.schema.get_field_index("JOBID"),
+                    "JOBID",
+                    pc.if_else(clear_mask, None, jobid_col),
+                ).set_column(
+                    status_file_ds.schema.get_field_index("SEQNO"),
+                    "SEQNO",
+                    pc.if_else(clear_mask, None, seqno_col),
+                )
 
-                msg = _("The current job_id value {} may have been found on the instatus file. "
-                        "If it was, the SEQNO and JOBID values for those records, and any with "
-                        "a missing JOBID, have been replaced with empty values.").format(self.processor_data.input_params.job_id)
-                log_lcl.info(msg)
+                if pc.any(clear_mask):
+                    msg = _("Any missing JOBID or SEQNO fields or any JOBID values that are found in your current job "
+                            "(root or child JOBIDs) have been cleared from your instatus file."
+                            "For those records, the SEQNO and JOBID values, have been replaced with empty values.")
+                    log_lcl.info(msg)
 
             # We also want a copy of instatus in status_log
             self.processor_data.set_dataset("status_log", copy_table(status_file_ds))
@@ -348,7 +343,7 @@ class Processor:
         # Get the job steps we are running
         steps_to_run = bd.metaobjects.get_job_steps(bd.input_params.job_id)
 
-        if(not self.is_child_block):
+        if not self.is_child_block:
             msg = self._get_execution_header()
             write_to_console(msg)
             log_lcl.info(msg)
@@ -363,31 +358,39 @@ class Processor:
             start_time = datetime.now() # noqa: DTZ005
 
             # Run protocols
-            curr_proc = factory.get_procedure(job_step.process)
             is_built_in = job_step.process in banff_procedures.__all__ or job_step.process == "job"
+            try:
+                curr_proc = factory.get_procedure(job_step.process)
+            except KeyError:
+                if not is_built_in:
+                    msg = _("Custom procedure {} was not found. Please check that your plugin files are named properly "
+                            "and found in the root of your plugins folder: {}",
+                            ).format(job_step.process, bd.input_params.user_plugins_folder)
+                    log_lcl.exception(msg)
+                raise
 
             # grab our by_varlist if not done yet and we don't already have it for the same byid
             # Compare the byid in the new job_step against the previous
-            if(bd.current_job_step is None or job_step.byid != bd.current_job_step.byid):
+            if bd.current_job_step is None or job_step.byid != bd.current_job_step.byid:
                 bd.by_varlist = bd.metaobjects.get_varlist_fieldids(job_step.byid)
-                if(job_step.byid and not job_step.byid.isspace() and not bd.by_varlist):
+                if job_step.byid and not job_step.byid.isspace() and not bd.by_varlist:
                     msg = _("Error in byid field of job_id {} and seqno {}. Byid was set but "
                             "does not refer to any varlists found in the varlist metadata.",
                             ).format(job_step.jobid, job_step.seqno)
-                    log_lcl.exception(msg)
+                    log_lcl.error(msg)
                     raise MetadataConstraintError(msg)
 
             bd.current_uservars = None
-            if(job_step.specid):
+            if job_step.specid:
                 bd.current_uservars = bd.metaobjects.get_user_vars_dict(job_step.specid, job_step.process)
             # set this after fetching the new by_varlist to ensure we don't overwrite
             # the reference to the previous job step (which is in current_job_step)
             bd.current_job_step = job_step
 
             # NOTE: If DonorImputation and MassImputation are both run in a single job, but the
-            # ProcessOutputs metadata only includes (donorimp, outdonormap), the final outdonormap
+            # ProcessOutputs metadata only includes donorimp and outdonormap, the final outdonormap
             # file will only contain outputs from DonorImputation, NOT MassImputation
-            if(bd.input_params.output_custom):
+            if bd.input_params.output_custom:
                 bd.custom_outputs = bd.metaobjects.get_process_outputs(job_step.process)
             else:
                 # If output setting is minimal or all, we don't need to specify any custom outputs
@@ -404,7 +407,7 @@ class Processor:
 
             # Note: we only check modifications made to indata (imputed_file) and instatus (status_file)
             # If other data is changed, it will go undetected.
-            if(not is_built_in):
+            if not is_built_in:
                 # Retain a temporary reference to the current tables
                 #NOTE: this is intentionally set after the process controls are applied therefore
                 # these would be references to the filtered version, if one exists.
@@ -414,15 +417,19 @@ class Processor:
             pre_execute_datasets = set(bd.datasets.keys())
 
             # Execute and get the return code
-            #TODO: wrap in try...except and attach the current job info to the message.
-            # This way we can avoid having to repeat that info in every error message
-            # the procs throw and just have it once here.
-            rc = curr_proc.execute(bd)
+            try:
+                rc = curr_proc.execute(bd)
+            except Exception:
+                msg = _("Error during execution of {} in job {} at seqno {}").format(
+                    job_step.process, job_step.jobid, job_step.seqno)
+                log_lcl.exception(msg)
+                raise
+
             log_lcl.info("%s return code: %s", job_step.process, rc)
             if(rc != 0):
                 msg = _("Non-zero return code: {} returned by {} in job {} at seqno {}").format(
                     rc, job_step.process, job_step.jobid, job_step.seqno)
-                log_lcl.exception(msg)
+                log_lcl.error(msg)
                 raise ProcedureReturnCodeError(msg)
 
             # Get the current datasets, don't create if they don't exist as we want
@@ -435,13 +442,12 @@ class Processor:
             # If a UDP was run, we want to check if indata or instatus were updated directly
             # If these references don't match the user must have created a new table and
             # updated the reference, so warn or kill the program
-            if(not is_built_in and (indata_pre_execute is not curr_imputed or
-                                    instatus_pre_execute is not curr_status_file)):
+            if not is_built_in and (indata_pre_execute is not curr_imputed or instatus_pre_execute is not curr_status_file):
                 # If no process filter: accept the updates but warn the user, just in case
                 msg = _("Indata or instatus were modified. If this was not intended make "
-                            "sure that any new tables you create are not saved back to the "
-                            "processor_data object. Instead save your updates to the "
-                            "outdata and outstatus attributes on processor_data")
+                        "sure that any new tables you create are not saved back to the "
+                        "processor_data object. Instead save your updates to the "
+                        "outdata and outstatus attributes on processor_data")
                 log_lcl.warning(msg)
 
             # Release these references now that we are 100% done with the old tables
@@ -456,38 +462,38 @@ class Processor:
             curr_outstatus = bd.get_dataset("outstatus")
             curr_outdata = bd.get_dataset("outdata")
 
-            if(curr_outstatus):
-                if(table_empty(curr_outstatus)):
+            if curr_outstatus:
+                if table_empty(curr_outstatus):
                     # This can be either intentional or a mistake, depending on the plugin
                     msg = _("Process {} in job {} at seqno {} set an outstatus dataset but "
                             "it was empty.").format(job_step.process, job_step.jobid, job_step.seqno)
-                    log_lcl.warning(msg)
-                elif(curr_outstatus is curr_status_file):
+                    log_lcl.debug(msg)
+                elif curr_outstatus is curr_status_file:
                     # If the user didn't copy() when forming outstatus from status_file
                     # the update will break. So give them a more informative error.
                     msg = _("Process {} in job {} at seqno {}. processor_data.outstatus should not "
                         "reference the same dataset as instatus.").format(job_step.process, job_step.jobid,
                                                                           job_step.seqno)
-                    log_lcl.exception(msg)
+                    log_lcl.error(msg)
                     raise UserDefinedPluginError(msg)
                 else:
                     # Updates status_file and status_log files using the outstatus dataset
                     bd.update_status()
                     # We no longer save non-cumulative files
 
-            if(curr_outdata):
-                if(table_empty(curr_outdata)):
+            if curr_outdata:
+                if table_empty(curr_outdata):
                     # This can be either intentional or a mistake, depending on the plugin
                     msg = _("Process {} in job {} at seqno {} set an outdata dataset but "
                             "it was empty.").format(job_step.process, job_step.jobid, job_step.seqno)
-                    log_lcl.warning(msg)
-                elif(curr_outdata is curr_imputed):
+                    log_lcl.debug(msg)
+                elif curr_outdata is curr_imputed:
                     # If the user didn't copy() when forming outdata from indata (imputed_file)
                     # the update will break. So give them a more informative error.
                     msg = _("Process {} in job {} at seqno {}. processor_data.outdata "
                             "should not reference the same dataframe as indata.").format(
                                 job_step.process, job_step.jobid, job_step.seqno)
-                    log_lcl.exception(msg)
+                    log_lcl.error(msg)
                     raise UserDefinedPluginError(msg)
                 else:
                     # Updates imputed_file using outdata
@@ -524,7 +530,7 @@ class Processor:
             # Just in case
             pre_execute_datasets = None
 
-        if(not self.is_child_block):
+        if not self.is_child_block:
             msg = self._get_execution_footer()
             write_to_console(msg)
             log_lcl.info(msg)
@@ -578,8 +584,9 @@ class Processor:
         return msg
 
     def _get_step_footer(self, cur_step_index: int, start_time: datetime|float, end_time: datetime|float) -> str:
-        """Return a string containing the footer text for the current job step which includes
-        the computed start/end time and duration. Also saves time values to the timestore dataset.
+        """Return a string containing the footer text for the current job step which includes the computed start/end time and duration.
+
+        Also saves time values to the timestore dataset.
 
         :param start_time: The start time of the job step as a datetime object
             or a perf_counter float output, defaults to None
@@ -626,7 +633,7 @@ class Processor:
             duration = timedelta(seconds=(duration))
         else:
             msg = _("start_time or end_time must be datetime objects or floats.")
-            log_lcl.exception(msg)
+            log_lcl.error(msg)
             raise TypeError(msg)
 
         # datetime will give us ms but we need to truncate the string with [:-4]
@@ -701,14 +708,44 @@ class Processor:
         :type total_job_duration: str
         """
         specid = "" if self.processor_data.current_job_step.specid is None else self.processor_data.current_job_step.specid
-        time_store_new = pa.table({"job_id": [self.processor_data.current_job_step.jobid],
-                                   "process": [self.processor_data.current_job_step.process],
-                                   "seqno": [self.processor_data.current_job_step.seqno],
-                                   "specid": [specid],
-                                   "start_time": [start_stamp],
-                                   "end_time": [end_stamp],
-                                   "duration": [duration],
-                                   "total_job_duration": [total_job_duration]})
+
+        # Explicitly type the large_string fields to ensure our join doesn't fail from mismatch
+        time_store_new = pa.table(
+            {
+                "job_id": pa.array(
+                    [self.processor_data.current_job_step.jobid],
+                    type=pa.large_string(),
+                ),
+                "process": pa.array(
+                    [self.processor_data.current_job_step.process],
+                    type=pa.large_string(),
+                ),
+                "seqno": pa.array(
+                    [self.processor_data.current_job_step.seqno],
+                    type=pa.float32(),
+                ),
+                "specid": pa.array(
+                    [specid],
+                    type=pa.large_string(),
+                ),
+                "start_time": pa.array(
+                    [start_stamp],
+                    type=pa.large_string(),
+                ),
+                "end_time": pa.array(
+                    [end_stamp],
+                    type=pa.large_string(),
+                ),
+                "duration": pa.array(
+                    [duration],
+                    type=pa.large_string(),
+                ),
+                "total_job_duration": pa.array(
+                    [total_job_duration],
+                    type=pa.large_string(),
+                ),
+            },
+        )
 
         time_store_name = "time_store"
         time_store_curr_obj = self.processor_data.get_dataset(time_store_name, ds_format="object")

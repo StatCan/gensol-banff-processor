@@ -1,0 +1,59 @@
+output-format = "concise"
+include = ["pyproject.toml", "src/**/*.py", "scripts/**/*.py"]
+exclude = [
+  "scripts/parse_component_scan.py",  # used for development purposes only
+  "tests/**/*.py",
+]
+line-length = 160
+
+# See https://docs.astral.sh/ruff/rules/ for documentation on rules and rule sets
+lint.select = [
+  # Basic rules
+  "E",  # Errors in pycodestyle
+  "F",  # Pyflakes 
+  "UP", # Pyupgrade
+
+  # These are rules recommended by cyber security
+  # See the folowing for more details: https://confluenceb.statcan.ca/display/ITS/Python_Ruff_Security_SCA_Rules
+  "S", 
+  "BLE",
+  "B",
+  "T10", 
+  "EM",
+  "LOG", 
+  "G", 
+  "PYI",
+  "PTH", 
+  "SLF", 
+  "PTH",
+  "ERA",
+  "PGH",
+]
+
+# Ignored rules should be associated with a comment indicating why is it being ignored 
+lint.ignore = [
+  "RET502",   # we can implicitly `return None` using `return` when we want
+  "ICN001",  # sometimes we want unaliased imports, but this rule doesn't allow that
+  "FBT",
+  "PD008",
+  "SIM115",
+  "SIM108",
+  "SIM118",
+  "RET504",
+  "PLR0913",
+  "RUF100",  # doesn't work as expected
+  "RUF005",
+  "RUF010",
+  "RUF012",
+  "ANN",  # disable if adding annotations
+  "UP015",    # bad rule
+#  "E402",    # PEP8 recommendation, should follow
+#  "F401",     # To be reviewed - Library imported but not used
+#  "SLF001",   # Don't ignore, ignore specific files instead with `[tool.ruff.lint.per-file-ignores]`
+#  "S608",     # don't ignore: https://duckdb.org/docs/sql/query_syntax/prepared_statements.html
+#  "PTH118",   # On the fence about this one
+#  "PTH120",   # On the fence about this one
+]
+
+[lint.per-file-ignores]
+  "src/banffprocessor/processor_data.py" = ["TRY301"]

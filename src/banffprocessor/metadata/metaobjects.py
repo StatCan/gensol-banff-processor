@@ -1,6 +1,7 @@
-import inspect # noqa: I001
-import operator
+"""Holds the container class for collections of metadata objects."""
 
+import inspect
+import operator
 from pathlib import Path
 from typing import Any
 from xml.parsers.expat import ExpatError
@@ -9,21 +10,20 @@ import duckdb
 
 import banffprocessor.processor_logger as plg
 from banffprocessor.exceptions import EmptyMetadataFileError, MetadataConstraintError
-
 from banffprocessor.metadata import models
-from banffprocessor.nls import _
-from banffprocessor.metadata.models.metadataclass import MetadataClass
 from banffprocessor.metadata.models.algorithms import Algorithms
 from banffprocessor.metadata.models.editgroups import Editgroups
 from banffprocessor.metadata.models.edits import Edits
 from banffprocessor.metadata.models.estimators import Estimators
 from banffprocessor.metadata.models.expressions import Expressions
 from banffprocessor.metadata.models.jobs import Jobs
+from banffprocessor.metadata.models.metadataclass import MetadataClass
 from banffprocessor.metadata.models.processcontrols import ProcessControls, ProcessControlType
 from banffprocessor.metadata.models.processoutputs import ProcessOutputs
 from banffprocessor.metadata.models.uservars import Uservars
 from banffprocessor.metadata.models.varlists import Varlists
 from banffprocessor.metadata.models.weights import Weights
+from banffprocessor.nls import _
 
 log_lcl = plg.get_processor_child_logger("metadata")
 
@@ -34,6 +34,8 @@ class MetaObjects:
     total_job_steps: int
     # The set of unique proc names in the validated job sequence
     job_proc_names: set[str]
+    # The set of unique jobids in the currently active validated job sequence
+    curr_job_ids: set[str]
 
     @property
     def dbconn(self) -> duckdb.DuckDBPyConnection | None:
@@ -80,9 +82,9 @@ class MetaObjects:
             # Get the module itself and get its underlying class if it is a sub-class
             # of the MetadataClass super-class (also skipping MetadataClass itself)
             mod_tuple = inspect.getmembers(getattr(models, mod_name),
-                                            predicate=lambda o: inspect.isclass(o) and
-                                            issubclass(o, MetadataClass) and
-                                            o != MetadataClass)
+                                           predicate=lambda o: inspect.isclass(o) and
+                                           issubclass(o, MetadataClass) and
+                                           o != MetadataClass)
             if(mod_tuple):
                 # module names should already be lower case but just in case
                 self.module_to_class[mod_name.casefold()] = mod_tuple[0][1]
@@ -122,14 +124,15 @@ class MetaObjects:
 
             if(Jobs.get_record_count(dbconn=self._dbconn) == 0):
                 msg = _("Required Jobs metadata not found or unable to be read.")
-                log_lcl.exception(msg)
+                log_lcl.error(msg)
                 raise MetadataConstraintError(msg)
 
-            self.job_proc_names, self.total_job_steps = self.validate_job_sequence(job_steps=self.meta_dict[Jobs.__name__], job_id=job_id)
+            self.job_proc_names, self.total_job_steps, self.curr_job_ids = self.validate_job_sequence(job_steps=self.meta_dict[Jobs.__name__], job_id=job_id)
             self.check_constraints()
             self.display_load_summary()
 
     def __del__(self) -> None:
+        """Perform the cleanup() method on each metadata sub-element of this instance and closes DB connection."""
         self.cleanup_metadata()
         if self._is_private_connection:
             self._dbconn.close()
@@ -154,11 +157,10 @@ class MetaObjects:
             try:
                 new_obj = cls(**entry, dbconn=self._dbconn)
                 meta_objs.append(new_obj)
-            except MetadataConstraintError as e:
-                log_lcl.exception()
+            except MetadataConstraintError:
                 msg = _("Metadata constraint violated while processing {} on entry {}").format(metadata_file.name, index)
                 log_lcl.exception(msg)
-                raise MetadataConstraintError(msg) from e
+                raise
 
         # Add list of metadata objects to our collection
         self.add_objects_of_single_type(meta_objs)
@@ -175,13 +177,13 @@ class MetaObjects:
         """
         if(not objects):
             msg = _("'objects' list is empty.")
-            log_lcl.exception(msg)
+            log_lcl.error(msg)
             raise ValueError(msg)
 
         objects_type = type(objects[0])
         if(not all(isinstance(obj, objects_type) for obj in objects)):
             msg = _("All objects in 'objects' list must be the same type.")
-            log_lcl.exception(msg)
+            log_lcl.error(msg)
             raise TypeError(msg)
 
         if(objects_type == ProcessControls):
@@ -190,7 +192,7 @@ class MetaObjects:
         self.meta_dict[objects_type.__name__] = objects
 
     @staticmethod
-    def validate_job_sequence(job_steps: list["Jobs"], job_id: str | None = None) -> tuple[set[str], int]:
+    def validate_job_sequence(job_steps: list["Jobs"], job_id: str | None = None) -> tuple[set[str], int, set[str]]:
         """Iterate through `job_steps` and validates the sequence of all steps and process blocks contained/referenced in the job with `job_id`.
 
         If `job_id` is not provided, the first job found in `job_steps` will be used as the starting point.
@@ -205,9 +207,9 @@ class MetaObjects:
         :raises MetadataConstraintError: If a cycle exists in the graph of job_steps (i.e. a
             step points to a process block which points back to the calling block, thus creating
             an infinite loop)
-        :return: A set of the unique proc names contained in the job sequence and the total number
-            of job steps across the entire job.
-        :rtype: tuple[set[str], int]
+        :return: A set of the unique proc names contained in the job sequence, the total number
+            of job steps across the entire job and the set of all unique jobids found in the job sequence.
+        :rtype: tuple[set[str], int, set[str]]
         """
         jobs_by_block = {}
         root_id = job_id
@@ -229,6 +231,10 @@ class MetaObjects:
         unique_proc_names = set()
         current_blocks = []
         total_step_count = 0
+        unique_job_ids = set()
+
+        # We use a Binary Tree as the model for a job tree as each job step can either continue in sequence within the same jobid OR spawn a new job block
+        # This allows us to easily detect any cycles
 
         class BinaryNode:
             def __init__(self, job: Jobs) -> None:
@@ -242,8 +248,12 @@ class MetaObjects:
 
             if(block_job_id not in jobs_by_block):
                 msg = _("No job steps were found with job_id {}.").format(block_job_id)
-                log_lcl.exception(msg)
+                log_lcl.error(msg)
                 raise MetadataConstraintError(msg)
+
+            # Get a list of all the unique jobids that are present in this tree
+            nonlocal unique_job_ids
+            unique_job_ids.add(block_job_id)
 
             prev_node = parent_node
             # Iterate over the job and build our graph out from there
@@ -276,7 +286,7 @@ class MetaObjects:
                                 "cycle caused by job_id {} at seqno {}. As this will result "
                                 "in an infinite loop the job must be rewritten to remove the "
                                 "cycle.").format(root_id, block_job_id, step.seqno)
-                        log_lcl.exception(msg)
+                        log_lcl.error(msg)
                         raise MetadataConstraintError(msg)
                     # Otherwise recursively add this block (and its sub-blocks) to the graph
                     add_block_to_graph(step.specid, parent_node=prev_node)
@@ -288,12 +298,13 @@ class MetaObjects:
 
         #NOTE: Preferably just return a graph containing all nodes which reference a jobs object
         # then the graph f'ns can be used to get this info indirectly
-        return unique_proc_names, total_step_count
+        return unique_proc_names, total_step_count, unique_job_ids
 
     @staticmethod
     def _load_process_control_dict(controls: list[ProcessControls]) -> dict[str, Any]:
-        """Load a list of :class:`src.banffprocessor.metadata.ProcessControls` to a
-        dict mapping controlids to dicts mapping targetfile names to the operations to
+        """Load a list of :class:`src.banffprocessor.metadata.ProcessControls` to a dict.
+
+        controlids are mapped to dicts mapping targetfile names to the operations to
         perform on them, which are dicts of the operation type to the ProcessControls
         object with the control value.
 
@@ -349,7 +360,7 @@ class MetaObjects:
         return self.meta_dict[cls.__name__]
 
     def get_job_steps(self, jobid: str | None) -> list[Jobs]:
-        """Get and returns the list of Jobs objects with `jobid` sorted in ascending order of their seqno.
+        """Return the list of Jobs objects with `jobid` sorted in ascending order of their seqno.
 
         If no objects are found under the `jobid` an empty list is returned.
 
@@ -366,7 +377,7 @@ class MetaObjects:
                       key=operator.attrgetter("seqno"))
 
     def get_specs_obj(self, cls: type[MetadataClass], specid: str) -> MetadataClass:
-        """Get and return the object of type `cls` with the specid `specid`.
+        """Return the object of type `cls` with the specid `specid`.
 
         Only one result should be found for the specified `specid` as it is effectively
         a primary key for its metadata table. If no object is found for the specid
@@ -387,18 +398,17 @@ class MetaObjects:
 
         spec_objs = [x for x in self.meta_dict[cls.__name__] if x.specid == specid]
 
-        # SpecID should be essentially a primary key in a Spec table (can be repeated in Jobs table)
+        # SpecID is the primary key of an [proc_name]Specs table (can be repeated in Jobs table)
         if(len(spec_objs) > 1):
             msg = _("Multiple entries using same specid ({}) in {} table. "
                     "SpecIDs must be unique in Spec tables.").format(specid, cls.__name__)
-            log_lcl.exception(msg)
+            log_lcl.error(msg)
             raise MetadataConstraintError
 
         return (spec_objs[0] if spec_objs else None)
 
     def get_varlist_fieldids(self, varid: str | None) -> list[str]:
-        """Given a list of varlist objects gets and returns the list of fieldids of the varlist
-        objects associated with the specified varid and sorts it on seqno.
+        """Given a `varid` return the list of fieldids of the varlist objects associated with the `varid` and sort it on seqno.
 
         If no variables are found under the varid, an empty list is returned.
 
@@ -416,14 +426,13 @@ class MetaObjects:
                                           key=operator.attrgetter("seqno"))]
 
     def get_edits_string(self, editgroupid: str) -> str:
-        """Get and return a string containing the list of edits in the :class:`src.banffprocessor.metadata.Edits`
-        objects associated with the specified `editgroupid`.
+        """Return a string containing the list of edits in the :class:`src.banffprocessor.metadata.Edits` objects associated with the specified `editgroupid`.
 
         The string is formed by concatenating the formed edit strings from the edits objects
         with a semi-colon and space as well as prepending each edit with its modifier (if present)
         and a colon and space. If no edits are found under the `editgroupid`, an empty string is returned.
 
-        i.e. "PASS: a > b; FAIL: c + d <= e; f - g = h;"
+        i.e. ``"PASS: a > b; FAIL: c + d <= e; f - g = h;"``
 
         :param editgroupid: the ID to filter the :class:`src.banffprocessor.metadata.Editgroups` on
         :type editgroupid: str
@@ -443,16 +452,15 @@ class MetaObjects:
         return " ".join(edits_list)
 
     def get_weights_string(self, weightid: str) -> str:
-        """Get and return a string containing the list of weights in the
-        :class:`src.banffprocessor.metadata.Weights` objects
-        associated with the specified `weightid` sorted in descending order by weight,
-        and formed by concatenating the formed weight strings from the objects with a
-        semi-colon and space.
+        """Return a string containing the list of weights in the :class:`src.banffprocessor.metadata.Weights` objects associated with the specified `weightid`.
+
+        The weights are sorted in descending order by weight, and formed by concatenating the
+        formed weight strings from the objects with a semi-colon and space.
 
         If no :class:`src.banffprocessor.metadata.Weights` are found under the `weightid`,
         an empty string is returned.
 
-        i.e. "field1=9.0; field2=7.0; field3=5.0;"
+        i.e. ``"field1=9.0; field2=7.0; field3=5.0;"``
 
         :param weightid: the ID to filter the :class:`src.banffprocessor.metadata.Weights` on
         :type weightid: str
@@ -482,8 +490,7 @@ class MetaObjects:
         return Expressions.get_expression(exprid, dbconn=self._dbconn)
 
     def get_estimators(self, estid: str) -> list[Estimators]:
-        """Get and return the list of :class:`src.banffprocessor.metadata.Estimators` objects
-        associated with the specified `estid` and sorted by their `seqno`.
+        """Return the list of :class:`src.banffprocessor.metadata.Estimators` objects associated with the specified `estid` and sorted by their `seqno`.
 
         If no variables are found under the `estid`, an empty list is returned.
 
@@ -501,8 +508,7 @@ class MetaObjects:
         return sorted([x for x in estimators if x.estimatorid == estid], key=operator.attrgetter("seqno"))
 
     def get_user_vars_dict(self, specid: str, process: str) -> dict[str,str]:
-        """Get Uservars objects identified by the `specid` and `process` and return a dict mapping
-        the Uservars `var` to its `value`.
+        """Get Uservars objects identified by the `specid` and `process` and return a dict mapping the Uservars `var` to its `value`.
 
         :param specid: The specid identifying Uservars to fetch.
         :type specid: str
@@ -514,7 +520,7 @@ class MetaObjects:
         return Uservars.uservars_to_dict(specid, process, dbconn=self._dbconn)
 
     def get_algorithm(self, algorithmname: str) -> Algorithms | None:
-        """Get and return the :class:`src.banffprocessor.metadata.Algorithms` object associated with the specified `algorithmname`.
+        """Return the :class:`src.banffprocessor.metadata.Algorithms` object associated with the specified `algorithmname`.
 
         :param algorithmname: The algorithmname of the :class:`src.banffprocessor.metadata.Algorithms`
             object to retrieve
@@ -534,13 +540,10 @@ class MetaObjects:
         return algo
 
     def get_process_controls(self, controlid: str) -> dict[str, dict[ProcessControlType, list[ProcessControls]]]:
-        """Get and return a mapping of targetfile names to a dict of `parameter` values to
-        their list of :class:`src.banffprocessor.metadata.ProcessControls` objects associated
-        with the specified `controlid`.
+        """Map targetfile names to `parameter` values mapped to their :class:`src.banffprocessor.metadata.ProcessControls` objects associated with `controlid`.
 
-        The lists are sorted on the enum value of the `parameter`
-        field to ensure that a regular list traversal will always pass over controls in
-        the order that they should be applied to the `target_file`.
+        The lists are sorted on the enum value of the `parameter` field to ensure that a regular list traversal
+        will always pass over controls in the order that they should be applied to the `target_file`.
         If no variables are found under the `controlid`, an empty dict is returned.
 
         i.e.
@@ -569,7 +572,8 @@ class MetaObjects:
         return controls[controlid]
 
     def get_process_outputs(self, process: str) -> list[str]:
-        """Get and return the list of output_name strings for `process`.
+        """Return the list of output_name strings for `process`.
+
         If no objects are found under `process` an empty list is returned.
 
         :param process: The name of the process value to retrieve records of

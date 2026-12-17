@@ -1,10 +1,13 @@
+"""Wrapper class for calling the MassImputation Banff proc and processing the results for a Processor job step."""
+from typing import ClassVar
+
 import banff.exceptions
 from banff import massimpu
 from banff._log import log_levels
 
 # Import must be absolute in order to ensure all modules reference the same global _c_handlers
 import banffprocessor.processor_logger as plg
-from banffprocessor.exceptions import MetadataConstraintError
+from banffprocessor.exceptions import MetadataError
 from banffprocessor.metadata.models.massimputationspecs import Massimputationspecs
 from banffprocessor.nls import _
 from banffprocessor.procedures import factory
@@ -17,7 +20,8 @@ log_lcl = plg.get_processor_child_logger("massimputation")
 class MassImputation:
     """Implements the MassImputation Banff procedure as a `:class:banffprocessor.procedures.procedure_interface`."""
 
-    output_tables: tuple[str] = ("outdonormap",)
+    output_tables: ClassVar[tuple[str]] = ("outdonormap",)
+    registered_proc_names: ClassVar[list[str]] = ["massimputation", "massimp"]
 
     @classmethod
     def execute(cls, processor_data: ProcessorData) -> int:
@@ -25,15 +29,29 @@ class MassImputation:
         # alias the param name to shorten references
         bp = processor_data
         job_step = bp.current_job_step
+
         mass_spec = bp.metaobjects.get_specs_obj(Massimputationspecs, job_step.specid)
+        if(mass_spec is None):
+            msg = _("No MassImputationSpecs records were found with specid {}.").format(job_step.specid)
+            log_lcl.error(msg)
+            raise MetadataError(msg)
+
+        if(mass_spec.mustimputeid is None):
+            msg = _("MassImputation requires a mustimputeid but one was not provided.")
+            log_lcl.error(msg)
+            raise MetadataError(msg)
 
         mustimpute_varlist = bp.metaobjects.get_varlist_fieldids(mass_spec.mustimputeid)
         if(not mustimpute_varlist):
-            msg = _("MassImputation requires a mustimputeid but one was not provided.")
-            log_lcl.exception(msg)
-            raise MetadataConstraintError(msg)
+            msg = _("No varlist records found under mustimputeid {}.").format(mass_spec.mustimputeid)
+            log_lcl.error(msg)
+            raise MetadataError(msg)
 
         mustmatch_varlist = bp.metaobjects.get_varlist_fieldids(mass_spec.mustmatchid) if mass_spec.mustmatchid else None
+        if(mustmatch_varlist == []):
+            msg = _("No varlist records found under mustmatchid {}.").format(mass_spec.mustmatchid)
+            log_lcl.error(msg)
+            raise MetadataError(msg)
 
         # Imputed_File should always have data by this point, but we'll make sure to pass None
         # instead of an empty table to the banff call just to make sure we don't pass an empty table
@@ -82,4 +100,4 @@ class MassImputation:
 
 def register(factory: factory) -> None:
     """Register this procedure class in the Banff processor procedure factory."""
-    factory.register(["massimputation", "massimp"], MassImputation)
+    factory.register(MassImputation.registered_proc_names, MassImputation)

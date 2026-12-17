@@ -1,9 +1,12 @@
+"""Wrapper class for calling the Deterministic Banff proc and processing the results for a Processor job step."""
+from typing import ClassVar
+
 import banff.exceptions
 from banff import determin
 from banff._log import log_levels
 
-# Import must be absolute in order to ensure all modules reference the same global _c_handlers
 import banffprocessor.processor_logger as plg
+from banffprocessor.exceptions import MetadataError
 from banffprocessor.nls import _
 from banffprocessor.procedures import factory
 from banffprocessor.processor_data import ProcessorData
@@ -18,6 +21,8 @@ log_lcl = plg.get_processor_child_logger("deterministic")
 class Deterministic:
     """Implements the Deterministic Banff procedure as a `:class:banffprocessor.procedures.procedure_interface`."""
 
+    registered_proc_names: ClassVar[list[str]] = ["deterministic"]
+
     @classmethod
     def execute(cls, processor_data: ProcessorData) -> int:
         """Execute the banff.determin call, and returns the results."""
@@ -29,6 +34,10 @@ class Deterministic:
         proc_edits = None
         if(job_step.editgroupid):
             proc_edits = bp.metaobjects.get_edits_string(job_step.editgroupid)
+            if(not proc_edits):
+                msg = _("EditGroupID {} was given but no edits were found under this ID.").format(job_step.editgroupid)
+                log_lcl.error(msg)
+                raise MetadataError(msg)
 
         # Imputed_File should always have data by this point, but we'll make sure to pass None
         # instead of an empty table to the banff call just to make sure we don't pass an empty table
@@ -70,4 +79,4 @@ class Deterministic:
 
 def register(factory: factory) -> None:
     """Register this procedure class in the Banff processor procedure factory."""
-    factory.register("deterministic", Deterministic)
+    factory.register(Deterministic.registered_proc_names, Deterministic)

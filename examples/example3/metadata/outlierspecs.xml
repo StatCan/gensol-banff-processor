@@ -2,7 +2,7 @@
 <Root xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
 <outlierspecs>
 <specid>spec63053</specid>
-<method>CURRENT</method>
+<method>HB</method>
 <mei>10</mei>
 <mdm>0.05</mdm>
 <exponent>0.5</exponent>
@@ -14,7 +14,7 @@
 </outlierspecs>
 <outlierspecs>
 <specid>spec63052</specid>
-<method>HISTORIC - TWO DATASETS</method>
+<method>HB - historical trend</method>
 <mei>10</mei>
 <mdm>0.05</mdm>
 <exponent>0.5</exponent>
@@ -26,7 +26,7 @@
 </outlierspecs>
 <outlierspecs>
 <specid>spec63054</specid>
-<method>RATIO - ONE DATASET</method>
+<method>HB</method>
 <mei>10</mei>
 <mdm>0.05</mdm>
 <exponent>0.5</exponent>
@@ -38,7 +38,7 @@
 </outlierspecs>
 <outlierspecs>
 <specid>spec63055</specid>
-<method>RATIO - ONE DATASET</method>
+<method>HB</method>
 <mei>10</mei>
 <mdm>0.05</mdm>
 <exponent>0.5</exponent>
@@ -50,7 +50,7 @@
 </outlierspecs>
 <outlierspecs>
 <specid>spec63056</specid>
-<method>RATIO - ONE DATASET</method>
+<method>HB</method>
 <mei>10</mei>
 <mdm>0.05</mdm>
 <exponent>0.5</exponent>

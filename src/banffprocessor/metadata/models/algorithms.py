@@ -12,28 +12,28 @@ class Algorithms(MetadataClass):
     """Metadata class for user-defined algorithms which define estimators."""
 
     def __init__(self, algorithmname: str, status: str, formula: str,
-                 type: str, description: str | None = None,
+                 type: str, description: str | None = None, #noqa: A002 - "type" comes from metadata def, nothing we can do about it
                  dbconn: duckdb.DuckDBPyConnection = duckdb) -> None:
         """Validate and create metadata entry, if validation passes."""
-        self.algorithmname = algorithmname
+        msg = _("Constraint violated in {} table: ").format(self.__class__.__name__)
 
-        self.type = type.upper()
+        self.algorithmname = algorithmname.strip() if algorithmname else None
+        if self.algorithmname in estimators.builtin_estimators():
+            msg += _("{} is the name of a built-in algorithm and cannot be re-defined.").format(self.algorithmname)
+            raise MetadataConstraintError(msg)
+
+        self.type = type.upper().strip() if type else None
+        type_allowed = ["EF", "LR"]
         #constraint invalidType
         # a little confusing, createRelationalTables.sas has type as NOT NULL
         # but allows empty values in constraint
-        if(self.type is not None and self.type not in {"EF", "LR"}):
-            msg = _("Constraint violated in {} table: ").format(self.__class__.__name__)
-            msg += _("{} value must be one of {}.").format("Algorithm", " 'EF', 'LR' ")
+        if self.type not in type_allowed:
+            msg += _("{} value must be one of {}.").format("Algorithm", "".join(f"'{tp}', " for tp in type_allowed)[:-2])
             raise MetadataConstraintError(msg)
 
-        if (self.algorithmname in estimators.builtin_estimators()):
-            msg = _("Constraint violated in {} table: ").format(self.__class__.__name__)
-            msg += _("{} is a built-in algorithm and cannot be re-defined.").format(self.algorithmname)
-            raise MetadataConstraintError(msg)
-
-        self.status = status
-        self.formula = str(formula) if formula else None
-        self.description = description
+        self.status = status.strip() if status else None
+        self.formula = str(formula).strip() if formula else None
+        self.description = description.strip() if description else None
 
          # Note that the order of attributes must match the order in the create statement
         statement = f"INSERT INTO  banff.{self.__class__.__name__} VALUES (?, ?, ?, ?, ?)" # noqa: S608
@@ -47,8 +47,8 @@ class Algorithms(MetadataClass):
         create_statement =  f"""CREATE TABLE banff.{cls.__name__} (
             algorithmname VARCHAR PRIMARY KEY,
             type VARCHAR NOT NULL,
-            status VARCHAR,
-            formula VARCHAR,
+            status VARCHAR NOT NULL,
+            formula VARCHAR NOT NULL,
             description VARCHAR
             )
         """
@@ -87,7 +87,7 @@ class Algorithms(MetadataClass):
 </xs:restriction>
 </xs:simpleType>
 </xs:element>
-<xs:element minOccurs="0" name="type">
+<xs:element name="type">
 <xs:simpleType>
 <xs:restriction base="xs:string">
 <xs:enumeration value="EF"/>

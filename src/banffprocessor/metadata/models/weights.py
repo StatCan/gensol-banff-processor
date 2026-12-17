@@ -11,10 +11,10 @@ class Weights(MetadataClass):
     def __init__(self, weightid: str, fieldid: str, weight: float,
                  dbconn: duckdb.DuckDBPyConnection = duckdb) -> None:
         """Validate and create metadata entry, if validation passes."""
-        self.weightid = weightid
-        self.fieldid = fieldid
+        self.weightid = weightid.strip() if weightid else None
+        self.fieldid = fieldid.strip() if fieldid else None
 
-        self.weight = float(weight)
+        self.weight = float(weight) if weight is not None else None
         self.weight_string = f"{self.fieldid}={self.weight};"
 
         # Note that the order of attributes must match the order in the create statement
@@ -27,7 +27,7 @@ class Weights(MetadataClass):
         cls.setup(dbconn=dbconn)
 
         create_statement =  f"""CREATE TABLE banff.{cls.__name__} (
-            weightid VARCHAR,
+            weightid VARCHAR NOT NULL,
             fieldid  VARCHAR NOT NULL,
             weight   REAL   CHECK(weight > 0),
             PRIMARY KEY (weightid, fieldid)

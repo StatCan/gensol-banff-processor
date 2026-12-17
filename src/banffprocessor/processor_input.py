@@ -1,3 +1,4 @@
+"""Container for all information and data needed to initialize a processor job."""
 import json
 from enum import Enum
 from pathlib import Path
@@ -16,9 +17,7 @@ class ProcessorInput:
     """Holds input parameters from a user's JSON input file used to configure a Banff Processor job."""
 
     def __init__(self, job_id: str,
-                 unit_id: str | None = None, input_folder: str | Path | None = None,
-                 indata_filename: str | Path | None = None,
-                 auxdata_filename: str | Path | None = None, indata_aux_filename: str | Path | None = None,
+                 unit_id: str | None = None, input_folder: str | Path | None = None, indata_filename: str | Path | None = None,
                  histdata_filename: str | Path | None = None, indata_hist_filename: str | Path | None = None,
                  histstatus_filename: str | Path | None = None, instatus_hist_filename: str | Path | None = None,
                  instatus_filename: str | Path | None = None, user_plugins_folder: str | Path | None = None,
@@ -34,28 +33,23 @@ class ProcessorInput:
         :param unit_id: The unit_id for the job to run. Not required for UDPs, VerifyEdits,
             EditStats, or 'Job' procedures but required for all other procs. Defaults to None
         :type unit_id: str, optional
-        :param input_folder: The directory containing the JSON file used to create this object, and/or
-            the directory containing the input data and status files as well as sub-directories for
-            /metadata and /plugins. Also used to create the subdirectory /out for output files, if
-            no `output_folder` is provided as a part of the provided arguments.
-        :type input_folder: str | Path
+        :param input_folder: Optional if output_folder and metadata_folder are both given. The directory
+            containing the JSON file used to create this object, and/or the directory containing the
+            input data and status files as well as sub-directories for /metadata and /plugins.
+            Also used to create the subdirectory /out for output files, if no `output_folder` is not given.
+        :type input_folder: str | Path | None, optional
         :param indata_filename: The filename of the indata file which is required in almost
             all cases, defaults to None
         :type indata_filename: str | Path | None, optional
-        :param auxdata_filename: The filename of the auxillary data file, defaults to None. This field
-            is an alias for `indata_aux_filename`, they represent the same value.
-        :type auxdata_filename: str | Path | None, optional
-        :param indata_aux_filename: The filename of the auxillary data file, defaults to None
-        :type indata_aux_filename: str | Path | None, optional
         :param histdata_filename: The filename of the historical data file, defaults to None. This field
             is an alias for `indata_hist_filename`, they represent the same value.
         :type histdata_filename: str | Path | None, optional
-        :param indata_hist_filename: The filename of the auxillary data file, defaults to None
+        :param indata_hist_filename: The filename of the historical data file, defaults to None
         :type indata_hist_filename: str | Path | None, optional
         :param histstatus_filename: The filename of the historical status file, defaults to None. This field
             is an alias for `instatus_hist_filename`, they represent the same value.
         :type histstatus_filename: str | Path | None, optional
-        :param instatus_hist_filename: The filename of the auxillary data file, defaults to None
+        :param instatus_hist_filename: The filename of the historical status file, defaults to None
         :type instatus_hist_filename: str | Path | None, optional
         :param instatus_filename: The filename of the instatus file, defaults to None
         :type instatus_filename: str | Path | None, optional
@@ -89,7 +83,7 @@ class ProcessorInput:
         if(not input_folder and not (metadata_folder and output_folder)):
             msg = _("Input parameter input_folder must be provided unless both "
                 "metadata_folder and output_folder are provided.")
-            log_lcl.exception(msg)
+            log_lcl.error(msg)
             raise ValueError(msg)
 
         # NOT FOUND IN ACTUAL INPUT JSON FILE, VALUE SHOULD BE THE FOLDER THE FILE IS FOUND IN
@@ -125,7 +119,7 @@ class ProcessorInput:
                     output_parents = True
                 else:
                     msg = _("Input folder was not given but {} is a relative path.").format(param_name)
-                    log_lcl.exception(msg)
+                    log_lcl.error(msg)
                     raise ProcessorInputParameterError(msg)
 
             if(not file_or_dir.exists()):
@@ -140,7 +134,7 @@ class ProcessorInput:
                 else:
                     msg = _("Filepath in input parameter {}: {} is not accesible or does "
                             "not exist.").format(param_name, str(file_or_dir))
-                    log_lcl.exception(msg)
+                    log_lcl.error(msg)
                     raise ProcessorInputParameterError(msg)
 
             return file_or_dir
@@ -175,7 +169,7 @@ class ProcessorInput:
         self.job_id = get_string_param_value(job_id)
         if(self.job_id is None):
             msg = _("No valid job_id found in processor_input file.")
-            log_lcl.exception(msg)
+            log_lcl.error(msg)
             raise ProcessorInputParameterError(msg)
 
         self.unit_id = get_string_param_value(unit_id)
@@ -189,11 +183,6 @@ class ProcessorInput:
         # statusAll may be provided for input to any procs that require an instatus
         # parameter, if there is no statusAll file created by any prior procs in the job
         self.instatus_filename = abs_path(instatus_filename, "instatus_filename")
-
-        if(indata_aux_filename):
-            self.indata_aux_filename = abs_path(indata_aux_filename, "indata_aux_filename")
-        else:
-            self.indata_aux_filename = abs_path(auxdata_filename, "auxdata_filename")
 
         if(indata_hist_filename):
             self.indata_hist_filename = abs_path(indata_hist_filename, "indata_hist_filename")
@@ -214,7 +203,7 @@ class ProcessorInput:
             elif(isinstance(process_output_type, int)):
                 self.process_output_type = ProcessOutputType(process_output_type)
             elif(process_output_type is not None):
-                raise ValueError
+                raise ValueError #noqa: TRY301
         except (KeyError, ValueError) as e:
             msg = _("ProcessorInput process_output_type field contains an unrecognized value.")
             raise ProcessorInputParameterError(msg) from e
@@ -244,7 +233,7 @@ class ProcessorInput:
             self.no_by_stats = True
         else:
             msg = _("Invalid value in processor_input file: no_by_stats must be true, false or not specified.")
-            log_lcl.exception(msg)
+            log_lcl.error(msg)
             raise ProcessorInputParameterError(msg)
 
         self.randnumvar = get_string_param_value(randnumvar)
@@ -258,7 +247,7 @@ class ProcessorInput:
             else:
                 msg = _("save_format parameter of the input JSON file must be a list "
                         "of supported file extensions or be excluded or empty.")
-                log_lcl.exception(msg)
+                log_lcl.error(msg)
                 raise ProcessorInputParameterError(msg)
         else:
             self.save_format = None
@@ -277,7 +266,7 @@ class ProcessorInput:
     def from_file(cls, filepath: str | Path) -> "ProcessorInput":
         """Initialize a :class:`src.banffprocessor.processor_input.ProcessorInput` object from a JSON file.
 
-        :param filepath: the full path to the JSON file containing the input parameters
+        :param filepath: the full or relative path to the JSON file containing the input parameters
             required to run the processor.
         :type filepath: str | Path
         :raises ProcessorInputParameterError: If the `filepath` does not contain a valid
@@ -286,17 +275,18 @@ class ProcessorInput:
         :return: The object loaded from the parameters in the JSON file
         :rtype: :class:`src.banffprocessor.processor_input.ProcessorInput`
         """
-        filepath = Path(filepath)
+        filepath = Path(filepath).resolve()
 
-        if(not filepath.is_absolute() or not filepath.is_file()):
-            msg = _("Filepath is not properly configured. "
-                    "Make sure that you use the full filepath of the input JSON file.")
-            log_lcl.exception(msg)
+        if(not filepath.is_file()):
+            msg = _("Input JSON file could not be found. "
+                    "If using a relative filepath, make sure it is relative to your "
+                    "current working directory or alternatively, provide the full filepath.")
+            log_lcl.error(msg)
             raise ProcessorInputParameterError(msg)
         if(filepath.suffix.casefold() != ".json"):
             msg = _("input_filepath is not a JSON file. The input file parameters "
-                    "must be passed as the full filepath of the input JSON file.")
-            log_lcl.exception(msg)
+                    "must be passed as the full or relative filepath of the input JSON file.")
+            log_lcl.error(msg)
             raise ProcessorInputParameterError(msg)
 
         # Load input variables from json file found in processing folder

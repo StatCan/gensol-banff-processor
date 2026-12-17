@@ -9,7 +9,7 @@ import duckdb
 from banffprocessor.processor_data import ProcessorData
 
 
-class ModifyVaraible:
+class ModifyVariable:
     """ModifyVariable Banff Procedure plugin.
 
     The ModifyVariable class implements the ProcedureInterface protocol class, an interface developed to
@@ -31,7 +31,7 @@ class ModifyVaraible:
     def execute(cls, processor_data: ProcessorData) -> int:
         """Modify a variable on a banff processor dataset.
 
-        The Banff Processor will execute this method when a ModifyVaraible process is encountered in the jobs metadata.
+        The Banff Processor will execute this method when a ModifyVariable process is encountered in the jobs metadata.
         If the Imputed File (inData) is modified, outdata and outstatus will be created, the status will be 'IMV'
         for cases where a value was changed.
 
@@ -100,7 +100,7 @@ class ModifyVaraible:
                            """,
                 )
 
-                processor_data.outstatus = duckdb.sql(f"SELECT * from {temp_table_status};").arrow()
+                processor_data.outstatus = duckdb.sql(f"SELECT * from {temp_table_status};").to_arrow_table()
 
                 sql_stmt = f"""
                     SELECT {processor_data.input_params.unit_id}, {variable}
@@ -109,15 +109,15 @@ class ModifyVaraible:
                     SELECT {processor_data.input_params.unit_id} FROM {temp_table_status}
                     )
                     """
-                processor_data.outdata = duckdb.sql(sql_stmt).arrow()
+                processor_data.outdata = duckdb.sql(sql_stmt).to_arrow_table()
 
             elif working_filename in ("status_all", "instatus"):
                 duckdb.sql(f"ALTER TABLE {temp_table_modified} DROP SEQNO")
                 duckdb.sql(f"ALTER TABLE {temp_table_modified} DROP JOBID")
-                processor_data.outstatus = duckdb.sql(f"SELECT * from {temp_table_modified};").arrow()
+                processor_data.outstatus = duckdb.sql(f"SELECT * from {temp_table_modified};").to_arrow_table()
 
             else:
-                processor_data.set_dataset(working_filename, duckdb.sql(f"SELECT * from {temp_table_modified};").arrow())
+                processor_data.set_dataset(working_filename, duckdb.sql(f"SELECT * from {temp_table_modified};").to_arrow_table())
 
             return 0
 
@@ -140,4 +140,4 @@ def register(factory: banffprocessor.procedures.factory) -> None:
     :param factory: factory object to register with
     :type processor_data: :class:banffprocessor.procedures.factory
     """
-    factory.register("modifyvariable", ModifyVaraible)
+    factory.register("modifyvariable", ModifyVariable)

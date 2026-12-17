@@ -83,7 +83,8 @@ htmlcov/
 .cache 
 .pytest_cache/ 
 nosetests.xml 
-coverage.xml 
+coverage.xml
+pytest-coverage.xml
 *.cover 
 .hypothesis/ 
 
@@ -142,10 +143,6 @@ GitHub.sublime-settings
 # Visual Studio #
 .vs/*
 .vscode/*
-
-# Pytest.ini to override .toml
-*.pytest.ini
-pytest.ini
 
 # Unwanted test files
 tests/integration_tests/**/plugins/*

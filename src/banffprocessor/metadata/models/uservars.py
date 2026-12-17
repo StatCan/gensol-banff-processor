@@ -11,14 +11,13 @@ class Uservars(MetadataClass):
     def __init__(self, process: str, specid: str, var: str, value: str,
                  dbconn: duckdb.DuckDBPyConnection = duckdb) -> None:
         """Validate and create metadata entry, if validation passes."""
-        self.process = process.casefold()
-        self.specid = specid
-        self.var = var
-        self.value = value # Always store value as a string, leave it up to user to convert
+        self.process = process.strip().casefold() if process else None
+        self.specid = specid.strip() if specid else None
+        self.var = var.strip() if var else None
+        self.value = value.strip() if value else None # Always store value as a string, leave it up to user to convert
 
         # Note that the order of attributes must match the order in the create statement
         statement = f"INSERT INTO  banff.{self.__class__.__name__} VALUES (?, ?, ?, ?)" # noqa: S608
-
         dbconn.execute(statement,[self.process, self.specid, self.var, self.value])
 
     @classmethod

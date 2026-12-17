@@ -12,129 +12,134 @@ from banffprocessor.nls import _
 class Outlierspecs(MetadataClass):
     """Metadata class for donor imputation specifications."""
 
+    # "H": "HISTORIC", "R": "RATIO" and "C": "CURRENT" have been deprecated and rolled into HB
+    sg_canonical: ClassVar[str] = "SG" # SIGMAGAP
+    hb_canonical: ClassVar[str] = "HB" # HIDIROGLOU-BERTHELOT
     methods: ClassVar[dict[str, str]] = {
-        "H": "HISTORIC",
-        "R": "RATIO",
-        "S": "SIGMAGAP",
-        "C": "CURRENT",
+        "SG": sg_canonical,
+        "HB": hb_canonical,
     }
 
     invalid_min_obs: int = 3
 
-    def __init__(self, specid: str, method: str, varid: str | None =None, minobs: int | None =None,
-                 side: str | None = None, withid: str | None = None, mii: float | None =None,
-                 mei: float | None =None, mdm: float | None =None, exponent: float | None =None,
-                 sigma: str | None =None, betai: float | None =None, betae: float | None =None,
-                 startcentile: float | None =None, acceptzero: bool | None =None, weight: str | None =None,
+    def __init__(self, specid: str, method: str, varid: str | None = None, minobs: int | None = None,
+                 side: str | None = None, withid: str | None = None, mii: float | None = None,
+                 mei: float | None = None, mdm: float | None = None, exponent: float | None = None,
+                 sigma: str | None = None, betai: float | None = None, betae: float | None = None,
+                 startcentile: float | None = None, lowerp: int | None = None, upperp: int | None = None,
+                 acceptzero: str | bool | None = None, weight: str | None = None,
                  dataexclvar: str | None = None, dbconn: duckdb.DuckDBPyConnection = duckdb) -> None:
         """Validate and create metadata entry, if validation passes."""
-        self.specid = specid
+        # Pre-set error message in case we need to report something
+        msg = _("Constraint violated in {} table: ").format(self.__class__.__name__)
+
+        self.specid = specid.strip() if specid else None
 
         try:
-            self.method = self.methods[method[0].upper()]
-        except KeyError as e:
+            self.method = self.methods[method.split()[0].upper()]
+        except (IndexError, KeyError, AttributeError) as e:
             # custom constraint not originally from SAS program
             #constraint outlierMethod
-            msg = _("Constraint violated in {} table: ").format(self.__class__.__name__)
-            msg += _("{} value must be one of {}.").format("Method", self.methods.keys() )
+            msg += _("{} value must be one of {}.").format("Method", "".join(f"'{meth}', '{meth} - historical trend', " for meth in self.methods.keys())[:-2])
+            msg += _("\nNOTE: The '{}', '{}' and '{}' methods have been renamed, use 'HB' instead. For 'SIGMAGAP' use 'SG'.").format(
+                "CURRENT", "HISTORIC", "RATIO")
             raise MetadataConstraintError(msg) from e
-        # e.g. 'HISTORIC - two data sets'
-        self.numDataSets = 2 if "TWO" in method.upper() else 1
 
-        self.varid = varid
-        self.withid = withid
-        self.weight = weight
-        self.dataexclvar = dataexclvar
+        # e.g. 'HB - historical trend'
+        self.isHistMethod = "HIST" in method.upper()
+
+        self.varid = varid.strip() if varid else None
+        self.withid = withid.strip() if withid else None
+        self.weight = weight.strip() if weight else None
+        self.dataexclvar = dataexclvar.strip() if dataexclvar else None
 
         # Currently gives value None if field is empty or whitespace
-        if acceptzero is not None and acceptzero != " ":
-            if(acceptzero.upper() == "Y"):
-                self.acceptzero = True
-            elif(acceptzero.upper() == "N"):
-                self.acceptzero = False
-            else:
-                msg = _("Constraint violated in {} table: ").format(self.__class__.__name__)
-                msg += _("{} value must be one of {}.").format("AcceptZero", " ' ', 'Y', 'N' ")
-                raise MetadataConstraintError(msg)
+        if isinstance(acceptzero, bool):
+            self.acceptzero = acceptzero
         else:
-            self.acceptzero = None
+            acceptzero = acceptzero.strip().upper() if acceptzero else None
+            if acceptzero:
+                if(acceptzero == "Y"):
+                    self.acceptzero = True
+                elif(acceptzero == "N"):
+                    self.acceptzero = False
+                else:
+                    msg += _("{} value must be one of {}.").format("AcceptZero", "'Y', 'N'")
+                    raise MetadataConstraintError(msg)
+            else:
+                self.acceptzero = None
 
-        self.minobs = None if minobs is None else int(minobs)
+        self.minobs = int(minobs) if minobs is not None else None
         #constraint invalidMinobs
-        if(self.minobs is not None) and (self.minobs < self.invalid_min_obs):
-            msg = _("Constraint violated in {} table: ").format(self.__class__.__name__)
+        if self.minobs is not None and self.minobs < self.invalid_min_obs:
             msg += _("{} value must be greater than or equal to {}.").format("MinObs", "3")
             raise MetadataConstraintError(msg)
 
-        self.side = side
+        self.side = side.strip().upper() if side else None
+        side_allowed = ["LEFT", "RIGHT", "BOTH"]
         #constraint invalidSide
-        if(self.side is not None) and (self.side.upper() not in {" ", "LEFT", "RIGHT", "BOTH"}):
-            msg = _("Constraint violated in {} table: ").format(self.__class__.__name__)
-            msg += _("{} value must be one of {}.").format("side", " ' ', 'LEFT', 'RIGHT', 'BOTH' ")
+        if self.side and self.side not in side_allowed:
+            msg += _("{} value must be one of {}.").format("Side", "".join(f"'{sd}', " for sd in side_allowed)[:-2])
             raise MetadataConstraintError(msg)
 
-        self.mii = None if mii is None else float(mii)
+        self.mii = float(mii) if mii is not None else None
         #constraint invalidMII
-        if(self.mii is not None) and (self.mii <= 0):
-            msg = _("Constraint violated in {} table: ").format(self.__class__.__name__)
+        if self.mii is not None and self.mii <= 0:
             msg += _("{} value must be greater than {}.").format("MII", "0")
             raise MetadataConstraintError(msg)
 
-        self.mei = None if mei is None else float(mei)
+        self.mei = float(mei) if mei is not None else None
         #constraint invalidMEI
-        if(self.mei is not None) and (self.mei <= 0):
-            msg = _("Constraint violated in {} table: ").format(self.__class__.__name__)
+        if self.mei is not None and self.mei <= 0:
             msg += _("{} value must be greater than {}.").format("MEI", "0")
             raise MetadataConstraintError(msg)
 
-        self.mdm = None if mdm is None else float(mdm)
+        self.mdm = float(mdm) if mdm is not None else None
         #constraint invalidmdm
-        if(self.mdm is not None) and (self.mdm < 0):
-            msg = _("Constraint violated in {} table: ").format(self.__class__.__name__)
+        if self.mdm is not None and self.mdm < 0:
             msg += _("{} value must be greater than {}.").format("MDM", "0")
             raise MetadataConstraintError(msg)
 
-        self.exponent = None if exponent is None else float(exponent)
+        self.exponent = float(exponent) if exponent is not None else None
         #constraint invalidExponent
-        if(self.exponent is not None) and (self.exponent < 0 or self.exponent > 1):
-            msg = _("Constraint violated in {} table: ").format(self.__class__.__name__)
+        if self.exponent is not None and (self.exponent < 0 or self.exponent > 1):
             msg += _("Exponent value must be between 0 and 1 inclusive.")
             raise MetadataConstraintError(msg)
 
-        self.sigma = sigma
+        self.sigma = sigma.strip().upper() if sigma else None
+        sigma_allowed = ["STD", "MAD"]
         #constraint invalidSigma
-        if(self.sigma is not None) and (self.sigma.upper() not in {" ", "STD", "MAD"}):
-            msg = _("Constraint violated in {} table: ").format(self.__class__.__name__)
-            msg += _("{} value must be one of {}.").format("Sigma", " ' ', 'STD', 'MAD' ")
+        if self.sigma and self.sigma not in sigma_allowed:
+            msg += _("{} value must be one of {}.").format("Sigma", "".join(f"'{sg}', " for sg in sigma_allowed)[:-2])
             raise MetadataConstraintError(msg)
 
         #one or both must be specified when using method=SIGMAGAP
-        self.betai = None if betai is None else float(betai)
+        self.betai = float(betai) if betai is not None else None
         #constraint invalidBetai
-        if(self.betai is not None) and (self.betai <= 0):
-            msg = _("Constraint violated in {} table: ").format(self.__class__.__name__)
+        if self.betai is not None and self.betai <= 0:
             msg += _("{} value must be greater than {}.").format("BETAI", "0")
             raise MetadataConstraintError(msg)
 
-        self.betae = None if betae is None else float(betae)
+        self.betae = float(betae) if betae is not None else None
         #constraint invalidBetae
-        if(self.betae is not None) and (self.betae <= 0):
-            msg = _("Constraint violated in {} table: ").format(self.__class__.__name__)
+        if self.betae is not None and self.betae <= 0:
             msg += _("{} value must be greater than {}.").format("BETAE", "0")
             raise MetadataConstraintError(msg)
 
-        self.startcentile = None if startcentile is None else float(startcentile)
+        self.startcentile = float(startcentile) if startcentile is not None else None
         #constraint invalidStartCentile
-        if(self.startcentile is not None) and (self.startcentile < 0 or self.startcentile >= 100):
-            msg = _("Constraint violated in {} table: ").format(self.__class__.__name__)
+        if self.startcentile is not None and (self.startcentile < 0 or self.startcentile >= 100):
             msg += _("StartCentile value must be between 0 inclusive and 100 exclusive.")
             raise MetadataConstraintError(msg)
 
+        self.lowerp = int(lowerp) if lowerp is not None else None
+        self.upperp = int(upperp) if upperp is not None else None
+
         # Note that the order of attributes must match the order in the create statement
-        statement = f"INSERT INTO  banff.{self.__class__.__name__} VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)" # noqa: S608
+        statement = f"INSERT INTO  banff.{self.__class__.__name__} VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)" # noqa: S608
         dbconn.execute(statement,[self.specid, self.method, self.mei, self.mii, self.mdm, self.exponent, self.minobs,
                                   self.varid, self.withid, self.dataexclvar, self.betae, self.betai, self.weight, self.sigma,
-                                  self.side, self.startcentile, self.acceptzero])
+                                  self.side, self.startcentile, self.lowerp, self.upperp, self.acceptzero])
 
     @classmethod
     def initialize(cls, dbconn: duckdb.DuckDBPyConnection = duckdb) -> None:
@@ -158,6 +163,8 @@ class Outlierspecs(MetadataClass):
             sigma VARCHAR,
             side VARCHAR,
             startcentile REAL,
+            lowerp INT,
+            upperp INT,
             acceptzero BOOLEAN
             )
         """
@@ -291,6 +298,21 @@ class Outlierspecs(MetadataClass):
 <xs:simpleType>
 <xs:restriction base="xs:float">
 <xs:minInclusive value="0"/>
+<xs:maxExclusive value="100"/>
+</xs:restriction>
+</xs:simpleType>
+</xs:element>
+<xs:element minOccurs="0" name="lowerp" nillable="true">
+<xs:simpleType>
+<xs:restriction base="xs:positiveInteger">
+<xs:maxExclusive value="50"/>
+</xs:restriction>
+</xs:simpleType>
+</xs:element>
+<xs:element minOccurs="0" name="upperp" nillable="true">
+<xs:simpleType>
+<xs:restriction base="xs:positiveInteger">
+<xs:minExclusive value="50"/>
 <xs:maxExclusive value="100"/>
 </xs:restriction>
 </xs:simpleType>

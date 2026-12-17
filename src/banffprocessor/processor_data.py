@@ -1,3 +1,4 @@
+"""Construct to hold all the important and relevant pieces of data necessary to coordinate and execute a job."""
 import copy
 from datetime import datetime
 from pathlib import Path
@@ -6,7 +7,6 @@ from typing import ClassVar
 import duckdb
 import pandas as pd
 import pyarrow as pa
-import pyarrow.parquet as pq
 from banff import io_util
 from banff.io_util import handle_arrow_string_data
 from banff.io_util import type_converters as tc
@@ -47,6 +47,8 @@ class ProcessorData:
     :attribute curr_step_count: The current step in the absolute sequence of all job steps.
     :type curr_step_count: int
     """
+
+    DEFAULT_OUTPUT_FORMAT: ClassVar[str] = ".parq"
 
     _datasets: dict[str, Dataset]
 
@@ -111,6 +113,7 @@ class ProcessorData:
             self._is_private_connection = False
 
     def __del__(self) -> None:
+        """Call delete on the metaobjects collection and closes DB connection."""
         del self.metaobjects
         if self._is_private_connection:
             self._dbconn.close()
@@ -222,12 +225,10 @@ class ProcessorData:
         """
         std_name = get_dataset_real_name(name)
 
-        # Load a Historic/Auxillary file if one was provide but it has not yet been read from disk
+        # Load a Historic file if one was provide but it has not yet been read from disk
         if(std_name not in self._datasets):
             if(std_name == "indata_hist" and self.input_params.indata_hist_filename is not None):
                 self.set_dataset_from_file(std_name, self.input_params.indata_hist_filename)
-            elif(std_name == "indata_aux" and self.input_params.indata_aux_filename is not None):
-                self.set_dataset_from_file(std_name, self.input_params.indata_aux_filename)
             elif(std_name == "instatus_hist" and self.input_params.instatus_hist_filename is not None):
                 self.set_dataset_from_file(std_name, self.input_params.instatus_hist_filename)
 
@@ -268,9 +269,8 @@ class ProcessorData:
             # Assumes that the underlying dataset does not need any preparation
             self._datasets[std_name] = ds
         else:
-            # Ensuring that the datasets are using type string for character data.
-            # Sometimes pandas sets the type as large_string
-            dataset: pa.Table = handle_arrow_string_data(ds_to_format(ds, "pyarrow"), dest_type=pa.string())
+            # Ensuring that the datasets are normalized to use type large_string for all character data.
+            dataset: pa.Table = handle_arrow_string_data(ds_to_format(ds, "pyarrow"))
 
             if(std_name in self._datasets):
                 curr_ds = self._datasets[std_name]
@@ -278,7 +278,7 @@ class ProcessorData:
                 if(curr_ds.ds_filtered is not None):
                     msg = _("The Banff Processor does not currently support direct updates "
                             "made to any datasets with a process control applied to them.")
-                    log_lcl.exception(msg)
+                    log_lcl.error(msg)
                     raise UserDefinedPluginError(msg)
                 if(std_name in self.minimal_outputs):
                     # Minimal outputs just get overwritten, not updated using ds_curr_output
@@ -291,8 +291,7 @@ class ProcessorData:
                 self._datasets[std_name] = Dataset(std_name, dataset, dbconn=self.dbconn)
 
     def set_dataset_from_file(self, name: str, data_file: str | Path) -> None:
-        """Create a :class:`pa.Table` from the data file at `data_file` and load it to the
-        dataset collection under the name `name` (case-insensitive).
+        """Create a :class:`pa.Table` from the data file at `data_file` and load it to the dataset collection under the name `name` (case-insensitive).
 
         If `data_file` only contains a filename and not a full path, the input parameters are
         used to determine the appropriate directory to look in. Any existing dataset of the
@@ -307,14 +306,13 @@ class ProcessorData:
         self.set_dataset(name, self.load_dataset_from_file(data_file))
 
     def pop_dataset(self, name: str) -> Dataset | None:
-        """Remove the :class:`banffprocessor.util.dataset.Dataset` object found under
-        `name` (case-insensitive) from the dataset collection and return the object if it exists.
+        """Remove and return the :class:`banffprocessor.util.dataset.Dataset` object found under `name` (case-insensitive) from the dataset collection.
 
         Returns `None` if the dataset is not found.
 
         :param name: The name of the dataset to pop
         :type name: str
-        :return: The pop()'d dataset, `None` if not found
+        :return: The pop'd dataset, `None` if not found
         :rtype: pd.DataFrame | None
         """
         name_lower = get_dataset_real_name(name)
@@ -334,9 +332,9 @@ class ProcessorData:
             ds.ds_filtered = None
 
     def update_cumulatives(self, pre_execute_tables: set[str]) -> None:
-        """Update every non-default dataset in the dataset collection with its
-        respective ds_curr_output version, if the output is required by the configured
-        input parameters and metadata.
+        """Update every non-default dataset in the dataset collection with its respective ds_curr_output version.
+
+        Datasets are not updated if the output is not required by the configured input parameters and metadata.
 
         :param pre_execute_tables: The set of table names in the dataset collection prior
             to the execution of the current job step
@@ -344,8 +342,8 @@ class ProcessorData:
         """
         # We will be popping off datasets so convert to a list first
         for name, ds_obj in list(self.datasets.items()):
-            # Remove the aux and hist conditions if we want those files wiped from memory after use
-            if(name not in self.minimal_outputs and ("_aux" not in name and "_hist" not in name)):
+            # Remove the hist conditions if we want those files wiped from memory after use
+            if(name not in self.minimal_outputs and ("_hist" not in name)):
                 if(self.output_required(name)):
                     # The current proc requests this file, either via ALL or CUSTOM
                     self.update_file_all(ds_obj)
@@ -362,11 +360,11 @@ class ProcessorData:
                             "from saving for the current proc and so it was discarded.").format(name)
                     log_lcl.warning(msg)
 
-    def update_status(self) -> None:
-        """Append `outstatus` dataset to `status_file` and updates `status_file`
-        where `outstatus` shares the same index values.
+    def update_status(self, update_status_log: bool = True) -> None:
+        """Append `outstatus` dataset to `status_file` and updates `status_file` where `outstatus` shares the same index values.
 
-        Also calls `update_file_all()` to update `status_log` with `outstatus`.
+        :param update_status_log: If True, calls `update_file_all()` to update `status_log` with `outstatus`, defaults to True
+        :type update_status_log: bool, optional
         """
         proc_status = self.get_dataset("outstatus")
 
@@ -380,7 +378,7 @@ class ProcessorData:
         # These fields are likely added during a preceding call to updateFileAll() so don't re-add
         # them if we don't have to
         if("JOBID" not in upper_cols):
-            proc_status = add_single_value_column(proc_status, "JOBID", self.current_job_step.jobid, pa.string())
+            proc_status = add_single_value_column(proc_status, "JOBID", self.current_job_step.jobid, pa.large_string())
         if("SEQNO" not in upper_cols):
             proc_status = add_single_value_column(proc_status, "SEQNO", self.current_job_step.seqno, pa.float32())
 
@@ -409,11 +407,11 @@ class ProcessorData:
             status_file = status_file.rename_columns(list(status_file_col_dict.keys()))
 
             # Get the records from each dataset with unique index values (i.e. no overlap)
-            proc_status_non_matching = proc_status.join(status_file, keys=index_cols, join_type="left anti")
-            status_file_non_matching = status_file.join(proc_status, keys=index_cols, join_type="left anti")
+            proc_status_non_matching = io_util.join_arrow_tables(left=proc_status, right=status_file, keys=index_cols, join_type="left anti")
+            status_file_non_matching = io_util.join_arrow_tables(left=status_file, right=proc_status, keys=index_cols, join_type="left anti")
 
             # Get records from both datasets with matching index values
-            combined_status_matching = status_file.join(proc_status, keys=index_cols, join_type="inner", left_suffix="to_drop")
+            combined_status_matching = io_util.join_arrow_tables(left=status_file, right=proc_status, keys=index_cols, join_type="inner", left_suffix="to_drop")
             # Drop the old value column from status_file to replace it with the new values from status
             # Since we want non-NaN values replaced with NaN, we can just drop the whole column
             combined_status_matching = combined_status_matching.drop_columns([x for x in combined_status_matching.column_names if "to_drop" in x])
@@ -432,13 +430,13 @@ class ProcessorData:
             normal_columns_merged = [merged_dict[x] for x in status_file_new.column_names]
             status_file_new = status_file_new.rename_columns(normal_columns_merged)
 
-        self.outstatus = proc_status
-        self.update_file_all(proc_status, "status_log")
-        status_file_obj.ds = status_file_new
+        self.outstatus = proc_status.combine_chunks()
+        if update_status_log:
+            self.update_file_all(proc_status, "status_log")
+        status_file_obj.ds = status_file_new.combine_chunks()
 
     def update_file_all(self, dataset: str | pa.Table | Dataset, dataset_all_name: str | None = None) -> None:
-        """Update the respective cumulative version of `dataset` using the contents of the
-        non-cumulative version after adding the current jobid and seqno to it.
+        """Update the cumulative version of `dataset` using the contents of the non-cumulative version after adding the current jobid and seqno to it.
 
         If `dataset` is given as a Dataset object or the name of the object to fetch, the object may
         contain both the cumulative and curr_output versions. If it only contains the cumulative version,
@@ -484,54 +482,67 @@ class ProcessorData:
         elif(isinstance(dataset, pa.Table)):
             if(not dataset_all_name):
                 msg = _("dataset was given as a pyarrow table but no name was given for the table to update.")
-                log_lcl.exception(msg)
+                log_lcl.error(msg)
                 raise ValueError(msg)
             dataset_all_obj = self.get_dataset(dataset_all_name, create_if_not_exist=True, ds_format="object")
         else:
             msg = _("dataset was given as an invalid type. dataset must be of type str, pa.Table or Dataset.")
-            log_lcl.exception(msg)
+            log_lcl.error(msg)
             raise TypeError(msg)
 
         # We only ever want to update the unfiltered version of the dataset
         dataset_all = dataset_all_obj.ds
 
-        if(dataset is None):
+        # Exit early if nothing to do
+        if dataset is None or dataset.num_rows <= 0:
+            if dataset_all is None or dataset_all.num_rows <= 0:
+                # Both datasets are empty, just return
+                return
             # A cumulative dataset was passed in alone and it has no ds_curr_output
             # So we swap the variables to carry out the update with an empty table
             # to ensure the JobID/seqno is added to ds_cumulative
             dataset = dataset_all
-            dataset_all = pa.table([])
+            dataset_all = None
 
         # See update_status() NOTE on using dict vs list for rename_columns
         dataset_col_dict = {x.upper():x for x in dataset.column_names}
         dataset = dataset.rename_columns(list(dataset_col_dict.keys()))
-        dataset_all_col_dict = {x.upper():x for x in dataset_all.column_names}
-        dataset_all = dataset_all.rename_columns(list(dataset_all_col_dict.keys()))
 
         # Ensure the jobid and seqno for the current job step are present in the dataset first
-        if("JOBID" not in dataset.column_names and "JOB_ID" not in dataset.column_names):
-            dataset = add_single_value_column(dataset, "JOBID", self.current_job_step.jobid, pa.string())
+        if "JOBID" not in dataset.column_names and "JOB_ID" not in dataset.column_names:
+            dataset = add_single_value_column(dataset, "JOBID", self.current_job_step.jobid, pa.large_string())
             # Need this for when we revert things later
             dataset_col_dict["JOBID"] = "JOBID"
-        if("SEQNO" not in dataset.column_names):
+        if "SEQNO" not in dataset.column_names:
             dataset = add_single_value_column(dataset, "SEQNO", self.current_job_step.seqno, pa.float32())
             # Need this for when we revert things later
             dataset_col_dict["SEQNO"] = "SEQNO"
 
-        # Append the new dataset to the existing dataset_all
-        dataset_all_new = pa.concat_tables([dataset_all, dataset], promote_options="permissive")
+        if dataset_all is None or dataset_all.num_rows <= 0:
+            dataset_all_new = dataset
+            # Only use the single dataset column dict since we didn't add anything from dataset_all
+            normal_columns = [dataset_col_dict[x] for x in dataset_all_new.column_names]
+        else:
+            dataset_all_col_dict = {x.upper():x for x in dataset_all.column_names}
+            dataset_all = dataset_all.rename_columns(list(dataset_all_col_dict.keys()))
+
+            # Append the new dataset to the existing dataset_all
+            dataset_all_new = pa.concat_tables([dataset_all, dataset], promote_options="permissive")
+
+            # We need to merge column dicts since we combined their underlying datasets
+            merged_dict = dataset_col_dict | dataset_all_col_dict
+            normal_columns = [merged_dict[x] for x in dataset_all_new.column_names]
+
+        # Revert column changes on resulting dataset
+        dataset_all_new = dataset_all_new.rename_columns(normal_columns)
 
         # Revert capitalization, only necessary if keeping dataset
         if(dataset_obj):
             dataset = dataset.rename_columns([dataset_col_dict[x] for x in dataset.column_names])
             dataset_obj.ds = dataset
 
-        merged_dict = dataset_col_dict | dataset_all_col_dict
-        normal_columns_merged = [merged_dict[x] for x in dataset_all_new.column_names]
-        dataset_all_new = dataset_all_new.rename_columns(normal_columns_merged)
-
         # Save back the changes we made to dataset_all, explicitly to the non-filtered ds
-        dataset_all_obj.ds = dataset_all_new
+        dataset_all_obj.ds = dataset_all_new.combine_chunks()
 
     def update_imputed_file(self) -> None:
         """Implement non-'prebanff' section of updateImputedFile.sas.
@@ -543,7 +554,7 @@ class ProcessorData:
         unit_id = self.input_params.unit_id
         if(not unit_id):
             msg = _("update_imputed_file requires a unit_id value to sort and update on.")
-            log_lcl.exception(msg)
+            log_lcl.error(msg)
             raise ValueError(msg)
 
         unit_id_upper = unit_id.upper()
@@ -564,13 +575,13 @@ class ProcessorData:
         # terminating if-statement which prevents any new rows from being copied over.
 
         # Get imputed_file records that don't have a matching key in outdata
-        imputed_non_matching = imputed_file.join(outdata, keys=unit_id_upper, join_type="left anti")
+        imputed_non_matching = io_util.join_arrow_tables(left=imputed_file, right=outdata, keys=unit_id_upper, join_type="left anti")
 
         # Get outdata records with matching keys in imputed_file, mark the imputed_file columns
         # as we want to overwrite old data in imputed_file with new data from outdata. Use an
         # inner join because we do not want any new records from outdata, only update existing
         drop_suffix = "_to_drop"
-        outdata = outdata.join(imputed_file, keys=unit_id_upper, join_type="inner", right_suffix=drop_suffix)
+        outdata = io_util.join_arrow_tables(left=outdata, right=imputed_file, keys=unit_id_upper, join_type="inner", right_suffix=drop_suffix)
         # Drop any new columns from outdata that aren't originally found in imputed_file, also drop
         # the old imputed_file data columns we marked above
         outdata = outdata.drop_columns([x for x in outdata.column_names if
@@ -612,9 +623,7 @@ class ProcessorData:
         status_file_obj.ds = status_file.select(keep_list_actual)
 
     def apply_process_controls(self) -> None:
-        """Apply a set of process controls for a single controlid in `controls` according to their
-        specifications and sets the filtered dataset(s) in processor_data.
-        """
+        """Apply a set of process controls for a single controlid in `controls` according to their spec and sets the filtered dataset(s) in processor_data."""
         # If the current job step has no controls, just return
         if(not self.current_job_step.controlid):
             return
@@ -624,7 +633,7 @@ class ProcessorData:
             msg = _("Undefined control ID found: controlid ='{}', jobid='{}', seqno='{}'").format(self.current_job_step.controlid,
                                                                                                  self.current_job_step.jobid,
                                                                                                  self.current_job_step.seqno)
-            log_lcl.exception(msg)
+            log_lcl.error(msg)
             raise MetadataConstraintError(msg)
 
         # Each control_set is a dict of all process controls for a single targetfile
@@ -640,7 +649,7 @@ class ProcessorData:
                             ).format(arbitrary_control.targetfile)
                     if(Path(arbitrary_control.targetfile).suffix):
                         msg += _(". Note: targetfile must be an in-memory table, not one on disk.")
-                    log_lcl.exception(msg)
+                    log_lcl.error(msg)
                     raise ProcessControlError(msg)
 
                 target_file = target_file_obj.ds
@@ -652,6 +661,8 @@ class ProcessorData:
                     # Continue to process the next targetfile
                     continue
 
+                # Take a copy of the schema so we can correct the table after applying
+                target_file_schema = target_file.schema
                 row_filter = None
                 column_filter = []
                 exclude_rejected = None
@@ -665,7 +676,7 @@ class ProcessorData:
                     exclude_control = control_set[ProcessControlType.EXCLUDE_REJECTED]
                     if(len(exclude_control) != 1):
                         msg = _("Too many EXCLUDEREJECTED controls for one targetfile.")
-                        log_lcl.exception(msg)
+                        log_lcl.error(msg)
                         raise ProcessControlError(msg)
 
                     exclude_control = exclude_control[0]
@@ -673,7 +684,7 @@ class ProcessorData:
                     # remove the control from their file if they want to disable it temporarily
                     if(exclude_control.value):
                         # Get the correct capitalization for unit_id, just in case.
-                        curr_unit_id = [x for x in target_file.column_names if x.upper() == self.input_params.unit_id.upper()][0]
+                        curr_unit_id = next(x for x in target_file.column_names if x.upper() == self.input_params.unit_id.upper())
                         # We want to use rejected here, not outreject_all
                         # The banff package produces the rejected files and SHOULD use the original
                         # capitalizaion of unit_id
@@ -684,14 +695,14 @@ class ProcessorData:
                     egf_control = control_set[ProcessControlType.EDIT_GROUP_FILTER]
                     if(len(egf_control) != 1):
                         msg = _("Too many EDIT_GROUP_FILTER controls for one targetfile.")
-                        log_lcl.exception(msg)
+                        log_lcl.error(msg)
                         raise ProcessControlError(msg)
                     egf_control = egf_control[0]
 
                     if(not self.current_job_step.editgroupid):
                         msg = _("An EDIT_GROUP_FILTER process control was specified but no editgroupid was "
                                 "given in the metadata for the job step.")
-                        log_lcl.exception(msg)
+                        log_lcl.error(msg)
                         raise ProcessControlError(msg)
 
                     egi_cols = {x.upper():x for x in target_file.column_names if x.upper() in ("JOBID", "JOB_ID", "SEQNO", "STATUS")}
@@ -720,7 +731,7 @@ class ProcessorData:
                     if(exclude_rejected is None):
                         # No valid controls were found in this control_set
                         msg = _("No supported controls found in process controls metadata.")
-                        log_lcl.exception(msg)
+                        log_lcl.error(msg)
                         raise MetadataConstraintError(msg)
                     if(not exclude_rejected):
                         # The only valid control is an exclude_rejected set to False, not an error,
@@ -746,7 +757,7 @@ class ProcessorData:
                     # If none of the column_filter names are found in the targetfile columns
                     # column_filter_string will be an empty string
                     msg = _("A column filter was specified but none of the columns were found in targetfile.")
-                    log_lcl.exception(msg)
+                    log_lcl.error(msg)
                     raise ProcessControlError(msg)
 
                 # Make sure we use the name given by the user (i.e. "instatus" not "status_file")
@@ -760,7 +771,7 @@ class ProcessorData:
                 msg = _("Computed filter: \n\t{}").format(query)
                 log_lcl.debug(msg)
 
-                result = self.dbconn.sql(query).arrow()
+                result = self.dbconn.sql(query).to_arrow_table()
 
                 if(result is None):
                     raise ProcessControlError
@@ -769,23 +780,28 @@ class ProcessorData:
                     msg = _("Process filter resulted in a dataset containing {} columns but 0 rows. Continuing...").format(result.shape[1])
                     log_lcl.warning(msg)
 
+                # Restore any column types that were messed up by the duckdb query
+                result = io_util.restore_arrow_types(result, target_file_schema)
+
             except Exception as e:
                 msg = _("There was an error while applying process controls with controlid {} "
                         "in job {} seqno {}.\nException: {}").format(self.current_job_step.controlid,
                                                                      self.current_job_step.jobid,
                                                                      self.current_job_step.seqno, e)
                 log_lcl.exception(msg)
-                raise e
+                raise
 
             # Update the target_file with the new filtered version
             target_file_obj.ds_filtered = result
 
-            msg = _("Filter succesfully applied.")
-            log_lcl.debug(msg)
+            msg = _("ProcessFilter {} applied successfully. File affected: {}, {} rows -> {} rows").format(arbitrary_control.controlid,
+                                                                                                           arbitrary_control.targetfile,
+                                                                                                           target_file.num_rows,
+                                                                                                           result.num_rows)
+            log_lcl.info(msg)
 
     def get_new_block_copy(self) -> "ProcessorData":
-        """Return a new ProcessorData object with the necessary attributes copied in
-        from this ProcessorData object to spawn a new processor block.
+        """Return a new ProcessorData object with the necessary attributes copied in from this ProcessorData object to spawn a new processor block.
 
         :return: A new ProcessorData object with the required input parameters, metadata
             and datasets copied in.
@@ -823,21 +839,46 @@ class ProcessorData:
         # child block executes
         copied_data.curr_step_count = self.curr_step_count - 1
 
-        # Copy input files (aux/hist if they have already been read into memory)
+        # Copy input files (_hist too if they have already been read into memory)
         # rejected is a special case as it is directly used by name in a Process Control
-        to_copy = ["indata", "instatus", "outreject", "outreject_all", "indata_aux", "indata_hist", "instatus_hist"]
+        to_copy = ["indata", "instatus", "outreject", "outreject_all", "indata_hist", "instatus_hist"]
         for name in to_copy:
             # If a filtered version of a table exists it should be set as an un-filtered
             # version for the new block.
             data = self.get_dataset(name, ds_format="object")
-            if(data):
-                copied_data.set_dataset(name, data.ds_filtered if data.ds_filtered else data.ds)
+            if data:
+                ds = data.ds_filtered if data.ds_filtered else data.ds
+                # We must update the JOBID column on the incoming status_file. This ensures that
+                # any updates made to it in the block will properly update the previous entries
+                if name == "instatus":
+                    # Update the JOBID column with the block's root jobID and seqno to 0 (to indicate the
+                    # update was not actually performed in this job block)
+                    if "JOBID" in ds.column_names:
+                        ds = ds.set_column(
+                            ds.schema.get_field_index("JOBID"),
+                            "JOBID",
+                            pa.repeat(self.current_job_step.specid, len(ds)),
+                        )
+                        if "SEQNO" in ds.column_names:
+                            ds = ds.set_column(
+                                ds.schema.get_field_index("SEQNO"),
+                                "SEQNO",
+                                pa.array([0]*len(ds), pa.float32()),
+                            )
+                        else:
+                            ds.append_column("SEQNO", pa.array([0]*len(ds), pa.float32()))
+                    elif len(ds) > 0:
+                        msg = _("Error while copying datasets to child block. "
+                                "If passing in an instatus file, try adding an empty 'JOBID' column.")
+                        log_lcl.error(msg)
+                        raise ValueError(msg)
+
+                copied_data.set_dataset(name, ds)
 
         return copied_data
 
     def update_with_block_result(self, block_data: "ProcessorData") -> None:
-        """Update this ProcessorData object with the datasets found in `block_data`
-        as it is upon completion of a JOB process which calls a Process Block.
+        """Update this ProcessorData object with the datasets found in `block_data` as it is upon completion of a JOB process which calls a Process Block.
 
         :param block_data: The ProcessorData object containing the results from a
             Process Block execution.
@@ -857,20 +898,10 @@ class ProcessorData:
             self.get_dataset("status_log", create_if_not_exist=True)
             # Append child status_log to parent
             self.update_file_all(child_status_log, "status_log")
-            # Now store a local reference to the updated status_log
-            # we will overwrite the resulting status_log in the parent after
-            # update_status() runs with this table instead
-            updated_status_log = self.get_dataset("status_log", ds_format="object").ds
-        else:
-            # What if a user calls `job` as their first step, then the child block calls
-            # UDPs which update instatus directly with no status_log involvement?
-            # If the child did not produce a status_log we just let update_status()
-            # do it's thing with the parent status_log, if it runs at all
-            updated_status_log = None
 
         # At this point there should be no filtered datasets in block_data
         for name, block_ds in block_data.datasets.items():
-            if("_aux" in name or "_hist" in name or name == "status_log"):
+            if("_hist" in name):
                 continue
             if(name == "imputed_file"):
                 # Since we directly copied in table references, if the 2 ProcessorData objects
@@ -882,14 +913,13 @@ class ProcessorData:
             elif(name == "status_file"):
                 # If instatus is unchanged, child status_log should also be empty
                 if(block_ds.ds is not self.instatus):
-                    # Only grab newly added records
+                    # Only grab newly added records (somewhat redundant but just for safety)
                     status_file = block_ds.ds.filter(pa.compute.field("JOBID") == f"{block_data.current_job_step.jobid}")
                     # Remove the child block jobid, to be replaced by the current block's jobid on update
                     status_file = status_file.drop(["JOBID", "SEQNO"])
                     self.outstatus = status_file
-                    # Perform the status_file update here, so we can ignore the status_log result
-                    # in favour of our own updates
-                    self.update_status()
+                    # Perform the status_file update here, so we can ignore the status_log result in favour of our own updates
+                    self.update_status(update_status_log=False)
                     # Make sure we only run update_status the one time by popping off outstatus
                     self.pop_dataset("outstatus")
             elif(name == "time_store"):
@@ -901,10 +931,6 @@ class ProcessorData:
             else:
                 # outreject and outreject_all will correctly fall here
                 self.set_dataset(name, block_ds.ds)
-
-        # Overwrite any changes made to status_log by any calls to update_status above
-        if(updated_status_log is not None):
-            self.set_dataset("status_log", updated_status_log)
 
     def save_proc_output(self, banff_call: BanffProcedure, all_tables: list[str]) -> None:
         """Save procedure output datasets.
@@ -948,7 +974,7 @@ class ProcessorData:
         If neither parameter is provided or the filetype is unrecognized .parq is used by default.
         """
         # default save format is parquet file
-        file_ext = [".parq"]
+        file_ext = [self.DEFAULT_OUTPUT_FORMAT]
 
         # save_format input param overrides other options
         if(self.input_params.save_format):
@@ -959,7 +985,7 @@ class ProcessorData:
 
         for name, ds_obj in self._datasets.items():
             ds = ds_obj.ds
-            if("_aux" in name or "_hist" in name):
+            if("_hist" in name):
                 continue
             if(table_empty(ds)):
                 log_lcl.warning(_("Output dataset {} was created but is empty.").format(name))
@@ -971,12 +997,21 @@ class ProcessorData:
 
                 for ext in file_ext:
                     if(ext and not ext.isspace()):
-                        if(ext in tc.file_ext_csv):
-                            ds.to_pandas().to_csv(self.input_params.output_folder / f"{name}.csv", sep=",", index=False)
-                        else:#if(ext in tc.file_ext_parquet):
-                            # If a non-supported file extension is used (or a sas7bdat indata file is used)
-                            # then we just default to .parq for now
-                            pq.write_table(ds, self.input_params.output_folder / f"{name}.parq")
+                        if ext in tc.file_ext_csv:
+                            tc.PAT_to_csv_file(ds, self.input_params.output_folder / f"{name}.csv")
+                        elif ext in tc.file_ext_parquet:
+                            # Use the full .parquet if the user explicitly requests it
+                            file_name = f"{name}.parquet" if ".parquet" in ext else f"{name}.parq"
+                            tc.PAT_to_parquet_file(ds, self.input_params.output_folder / file_name)
+                        elif ext in tc.file_ext_arrowipc:
+                            tc.PAT_to_arrowipc_file(ds, self.input_params.output_folder / f"{name}.arrow")
+                        elif ext in tc.file_ext_feather:
+                            tc.PAT_to_feather_file(ds, self.input_params.output_folder / f"{name}.feather")
+                        else:
+                            log_lcl.warning(_("An unsupported filetype was found in the save_format parameter. Defaulting to .parq..."))
+                            # If a non-supported file extension is used (or a sas7bdat indata file is used) then we just default to .parq for now.
+                            tc.PAT_to_parquet_file(ds, self.input_params.output_folder / f"{name}.parq")
+
 
     def load_dataset_from_file(self, data_file: str | Path) -> pa.Table:
         """Load a Pyarrow Table from the data file indicated by the `data_file` parameter.
@@ -1002,6 +1037,7 @@ class ProcessorData:
         #   SAS --- ".sas7bdat"
         #   CSV --- ".csv"
         #   Feather --- ".feather"
+        #   Arrow --- ".arrow"
 
         try:
             # First determine if the filename is a full filepath or just the filename
@@ -1016,8 +1052,8 @@ class ProcessorData:
                 if(not file_path.name or not self.input_params.input_folder):
                     msg = _("Input folder was not provided or data_file string was empty when "
                             "attempting to load datafile without full filepath.")
-                    log_lcl.exception(msg)
-                    raise ProcessorInputParameterError(msg)
+                    log_lcl.error(msg)
+                    raise ProcessorInputParameterError(msg) #noqa:TRY301
 
                 file_path_complete = (self.input_params.input_folder / file_path).resolve()
                 dataset = io_util.load_input_dataset(str(file_path_complete), log_lcl)
@@ -1031,7 +1067,7 @@ class ProcessorData:
         # This shouldn't happen really unless filetype not supported and not previously caught or filename is empty.
         if dataset is None:
             msg = _("Filetype not supported or filename empty.")
-            log_lcl.exception(msg)
+            log_lcl.error(msg)
             raise ValueError(msg)
 
         return dataset
@@ -1058,7 +1094,7 @@ def ds_to_format(ds: pa.Table | pd.DataFrame, ret_format: str) -> pa.Table | pd.
     if(not(isinstance(ds, pd.DataFrame | pa.Table))):
         msg = _("Dataset provided in parameter 'ds' is of an unsupported type. "
                 "'ds' must be a pandas Dataframe or pyarrow Table.")
-        log_lcl.exception(msg)
+        log_lcl.error(msg)
         raise TypeError(msg)
 
     ret_format = ret_format.casefold()
@@ -1074,12 +1110,12 @@ def ds_to_format(ds: pa.Table | pd.DataFrame, ret_format: str) -> pa.Table | pd.
             except Exception as e:
                 msg = _("Unhandled exception occurred while converting PyArrow Table to Pandas DataFrame")
                 log_lcl.exception(msg)
-                raise Exception(msg) from e
+                raise Exception(msg) from e #noqa: TRY002 - only time we do this, this function should be replaced at some point anyways
     elif(ret_format in tc.obj_id_pyarrow):
         ret_ds = ds if isinstance(ds, pa.Table) else tc.DF_to_arrow_table(ds)
     else:
         msg = _("Unrecognized format parameter '{}'. Must be either of 'pyarrow' or 'pandas'").format(ret_format)
-        log_lcl.exception(msg)
+        log_lcl.error(msg)
         raise ValueError(msg)
 
     return ret_ds

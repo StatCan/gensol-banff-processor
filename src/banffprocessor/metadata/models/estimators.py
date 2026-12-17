@@ -23,9 +23,9 @@ def builtin_estimators() -> dict:
         "PREAUX": "EF",
         "PREVALUE": "EF",
         "PREMEAN": "EF",
-        "PREAUXMEAN": "LR",
-        "CURRATIO": "LR",
-        "CURRATIO2": "LR",
+        "PREAUXMEAN": "EF",
+        "CURRATIO": "EF",
+        "CURRATIO2": "EF",
         "CURREG": "LR",
         "CURREG_E2": "LR",
         "CURREG2": "LR",
@@ -36,85 +36,91 @@ def builtin_estimators() -> dict:
 class Estimators(MetadataClass):
     """Estimators metadata class."""
 
-    def __init__(self, estimatorid: str, seqno: float, fieldid: str, algorithmname: str, randomerror: bool,
-                 auxvariables: str | None =None, weightvariable: str | None =None,
-                 variancevariable: str | None =None, varianceexponent: float | None =None,
-                 varianceperiod: str | None =None, excludeimputed: bool | None =None,
-                 excludeoutliers: bool | None =None, countcriteria: int | None =None,
-                 percentcriteria: float | None =None, dbconn: duckdb.DuckDBPyConnection = duckdb) -> None:
+    def __init__(self, estimatorid: str, seqno: float, fieldid: str, algorithmname: str, randomerror: str | bool,
+                 auxvariables: str | None = None, weightvariable: str | None = None,
+                 variancevariable: str | None = None, varianceexponent: float | None = None,
+                 varianceperiod: str | None = None, excludeimputed: str | bool | None = None,
+                 excludeoutliers: str | bool | None = None, countcriteria: int | None = None,
+                 percentcriteria: float | None = None, dbconn: duckdb.DuckDBPyConnection = duckdb) -> None:
         """Validate and create metadata entry, if validation passes."""
-        self.estimatorid = estimatorid
-        self.seqno = float(seqno)
-        self.fieldid = fieldid
-        self.algorithmname = algorithmname
-        self.auxvariables = auxvariables
-        self.weightvariable = weightvariable
+        msg = _("Constraint violated in {} table: ").format(self.__class__.__name__)
 
-        self.variancevariable = variancevariable
-        self.varianceexponent = None if varianceexponent is None else float(varianceexponent)
-        self.varianceperiod = varianceperiod
+        self.estimatorid = estimatorid.strip() if estimatorid else None
+        self.seqno = float(seqno) if seqno is not None else None
+        self.fieldid = fieldid.strip() if fieldid else None
+        self.algorithmname = algorithmname.strip() if algorithmname else None
+        self.auxvariables = auxvariables.strip() if auxvariables else None
+        self.weightvariable = weightvariable.strip() if weightvariable else None
+
+        self.variancevariable = variancevariable.strip() if variancevariable else None
+        self.varianceexponent = float(varianceexponent) if varianceexponent is not None else None
+        self.varianceperiod = varianceperiod.strip() if varianceperiod else None
 
         #constraint invalidVariance
-        variance_empty = [self.variancevariable is None,
-                         self.varianceexponent is None,
-                         self.varianceperiod is None]
+        variance_vals = [self.variancevariable, self.varianceexponent, self.varianceperiod]
 
-        if(not all(variance_empty) and any(variance_empty)):
-            msg = _("Constraint violated in {} table: ").format(self.__class__.__name__)
+        if not (all(v is not None for v in variance_vals) or all(v is None for v in variance_vals)):
             msg += _("variance fields must either all be empty or all have values.")
             raise MetadataConstraintError(msg)
 
         # Currently gives value None if field is empty or whitespace
-        if excludeimputed is not None and excludeimputed != " ":
-            if(excludeimputed.upper() == "Y"):
-                self.excludeimputed = True
-            elif(excludeimputed.upper() == "N"):
-                self.excludeimputed = False
-            else:
-                msg = _("Constraint violated in {} table: ").format(self.__class__.__name__)
-                msg += _("{} value must be one of {}.").format("ExcludeImputed", " ' ', 'Y', 'N' ")
-                raise MetadataConstraintError(msg)
+        if isinstance(excludeimputed, bool):
+            self.excludeimputed = excludeimputed
         else:
-            self.excludeimputed = None
+            excludeimputed = excludeimputed.strip().upper() if excludeimputed else None
+            if excludeimputed:
+                if(excludeimputed == "Y"):
+                    self.excludeimputed = True
+                elif(excludeimputed == "N"):
+                    self.excludeimputed = False
+                else:
+                    msg += _("{} value must be one of {}.").format("ExcludeImputed", "'Y', 'N'")
+                    raise MetadataConstraintError(msg)
+            else:
+                self.excludeimputed = None
 
         # Currently gives value None if field is empty or whitespace
-        if excludeoutliers is not None and excludeoutliers != " ":
-            if(excludeoutliers.upper() == "Y"):
-                self.excludeoutliers = True
-            elif(excludeoutliers.upper() == "N"):
-                self.excludeoutliers = False
-            else:
-                msg = _("Constraint violated in {} table: ").format(self.__class__.__name__)
-                msg += _("{} value must be one of {}.").format("ExcludeOutliers", " ' ', 'Y', 'N' ")
-                raise MetadataConstraintError(msg)
+        if isinstance(excludeoutliers, bool):
+            self.excludeoutliers = excludeoutliers
         else:
-            self.excludeoutliers = None
+            excludeoutliers = excludeoutliers.strip().upper() if excludeoutliers else None
+            if excludeoutliers:
+                if(excludeoutliers == "Y"):
+                    self.excludeoutliers = True
+                elif(excludeoutliers == "N"):
+                    self.excludeoutliers = False
+                else:
+                    msg += _("{} value must be one of {}.").format("ExcludeOutliers", "'Y', 'N'")
+                    raise MetadataConstraintError(msg)
+            else:
+                self.excludeoutliers = None
 
         # Field is mandatory and when used in generateEstimator.sas,
         # only checked for Y value, therefore default is False
-        if randomerror is not None and randomerror != " ":
-            if(randomerror.upper() == "Y"):
-                self.randomerror = True
-            elif(randomerror.upper() == "N"):
-                self.randomerror = False
-            else:
-                msg = _("Constraint violated in {} table: ").format(self.__class__.__name__)
-                msg += _("{} value must be one of {}.").format("RandomError", " ' ', 'Y', 'N' ")
-                raise MetadataConstraintError(msg)
+        if isinstance(randomerror, bool):
+            self.randomerror = randomerror
         else:
-            self.randomerror = False
+            randomerror = randomerror.strip().upper() if randomerror else None
+            if randomerror:
+                if(randomerror == "Y"):
+                    self.randomerror = True
+                elif(randomerror == "N"):
+                    self.randomerror = False
+                else:
+                    msg += _("{} value must be one of {}.").format("RandomError", "'Y', 'N'")
+                    raise MetadataConstraintError(msg)
+            else:
+                self.randomerror = False
 
-        self.countcriteria = None if countcriteria is None else int(countcriteria)
+        self.countcriteria = int(countcriteria) if countcriteria is not None else None
         #constraint invalidCountCriteria
-        if ((self.countcriteria is not None) and (self.countcriteria <= 0)):
-            msg = _("Constraint violated in {} table: ").format(self.__class__.__name__)
+        if self.countcriteria is not None and self.countcriteria <= 0:
             msg += _("{} value must be greater than {}.").format("CountCriteria","0")
             raise MetadataConstraintError(msg)
 
-        self.percentcriteria = None if percentcriteria is None else float(percentcriteria)
+        self.percentcriteria = float(percentcriteria) if percentcriteria is not None else None
         #constraint invalidPercentCriteria
-        if ((self.percentcriteria is not None) and (self.percentcriteria <= 0 or self.percentcriteria >= 100)):
-            msg = _("Constraint violated in {} table: ").format(self.__class__.__name__)
+        if self.percentcriteria is not None and (self.percentcriteria <= 0 or self.percentcriteria >= 100):
             msg += _("PercentCriteria value must be greater than 0 and less than 100.")
             raise MetadataConstraintError(msg)
 

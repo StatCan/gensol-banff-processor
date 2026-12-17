@@ -11,8 +11,8 @@ class Expressions(MetadataClass):
 
     def __init__(self, expressionid: str, expressions: str, dbconn: duckdb.DuckDBPyConnection = duckdb) -> None:
         """Validate and create metadata entry, if validation passes."""
-        self.expressionid = expressionid
-        self.expressions = expressions
+        self.expressionid = expressionid.strip() if expressionid else None
+        self.expressions = expressions.strip() if expressions else None
 
         # Note that the order of attributes must match the order in the create statement
         statement = f"INSERT INTO  banff.{self.__class__.__name__} VALUES (?, ?)" # noqa: S608

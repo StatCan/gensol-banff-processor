@@ -41,11 +41,11 @@ Parameter names have changed to respect Python naming conventions and improved t
 |SAS|Python|Notes|
 |--|--|--|
 |jobid|job_id||
-|id|unit_id|This changed was required as id is a python function and not recommended to be used as a variable name.|
+|id|unit_id|This change was required as id is a python function and not recommended to be used as a variable name.|
 |dataLib|input_folder|In SAS, dataLib was a libref, in Python a file folder is specified. However, datasets can also be specified directly when creating a Processor object. If no dataset is specified, the processor will look in the input folder for the specified file name associated with input file.|
 |curFile|indata_filename||
 |outdataLib|output_folder||
-|auxFile|indata_aux_filename||
+|auxFile||No longer applicable, the Python Processor supports additional data supplied via the histFile only.|
 ||instatus_filename|This is a new optional parameter in the Python Processor which allows initial status values to be specified.|
 |histFile|indata_hist_filename||
 |histStatus|instatus_hist_filename||
@@ -61,7 +61,7 @@ Parameter names have changed to respect Python naming conventions and improved t
 |editGroupFilter||Replaced by the EDIT_GROUP_FILTER process control|
 |tempLib||No longer applicable|	
 |bpOptions||No longer applicable, these options were TIME, KEEPTEMP and NOBYGRPSTATS.|
-||save_format|This is a new option in the Python Processor, the SAS Processor produced SAS datasets. Parquet is currently the recommended save format (.parq), CSV is provided for testing and debugging purposes.|
+||save_format|This is a new option in the Python Processor, the SAS Processor produced SAS datasets. Parquet (.parq, .parquet), Arrow IPC (.arrow) or Feather (.feather) are currently the recommended save formats, CSV is provided for testing and debugging purposes.|
 
 ## Input files
 
@@ -75,7 +75,7 @@ In the SAS Processor, input data files were SAS datasets. There were essentially
 
 - Maximum lengths for most metadata columns have been increased. For example, previously, many ID fields had a limit of 30 characters, this limit has been increased to 100 characters.
 
-- Though the metadata files still except values of Yes/No or Y/N, They are stored in the processor as Boolean values and will therefore be converted to True/False values.
+- Though the metadata files still expect values of Yes/No or Y/N, They are stored in the processor as Boolean values and will therefore be converted to True/False values.
 
 - The Banff Processor still has an Excel template to help facilitate the creation of XML files as expected by the Banff Processor, however, the Excel Macro has been removed from the template and the banffprocessor package now includes a utility to convert the Excel workbook to XML. This utility can be called from the command line or from within a Python program. The command line utility is called `banffconvert` the utility is defined in `banffprocessor.util.metadata_excel_to_xml`
 
@@ -86,7 +86,7 @@ In the SAS Processor, input data files were SAS datasets. There were essentially
 |EDITS|The structure has not changed. The syntax for edits has not changed.|
 |EDITGROUPS|No changes.|
 |VERIFYEDITSPECS|No changes.|
-|OUTLIERSPECS|No changes.|
+|OUTLIERSPECS|New columns `lowerp` and `upperp` are added to support new features in Python Banff. See updated [Banff documentation](https://gitlab.k8s.cloud.statcan.ca/gensys/banff/banff-procs/-/blob/main/docs/EN/Procedure%20Guides/outlier.md) for a description of their use.|
 |ERRORLOCSPECS|No changes.|
 |DONORSPECS|No changes.|
 |ESTIMATORSPECS|No changes.|

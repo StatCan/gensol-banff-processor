@@ -11,10 +11,10 @@ class Estimatorspecs(MetadataClass):
     def __init__(self, specid: str, estimatorid: str, dataexclvar: str | None = None,
                  histexclvar: str | None = None, dbconn: duckdb.DuckDBPyConnection = duckdb) -> None:
         """Validate and create metadata entry, if validation passes."""
-        self.specid = specid
-        self.estimatorid = estimatorid
-        self.dataexclvar = dataexclvar
-        self.histexclvar = histexclvar
+        self.specid = specid.strip() if specid else None
+        self.estimatorid = estimatorid.strip() if estimatorid else None
+        self.dataexclvar = dataexclvar.strip() if dataexclvar else None
+        self.histexclvar = histexclvar.strip() if histexclvar else None
 
          # Note that the order of attributes must match the order in the create statement
         statement = f"INSERT INTO  banff.{self.__class__.__name__} VALUES (?, ?, ?, ?)" # noqa: S608

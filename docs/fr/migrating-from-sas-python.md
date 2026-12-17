@@ -45,7 +45,7 @@ Les noms de paramètres ont été modifiés pour respecter les conventions de d�
 |dataLib|input_folder|Dans SAS, dataLib était un libref, dans Python, un dossier de fichiers est spécifié. Cependant, les ensembles de données peuvent également être spécifiés directement lors de la création d'un objet Processor. Si aucun ensemble de données n'est spécifié, le processeur recherchera dans le dossier d'entrée le nom de fichier spécifié associé au fichier d'entrée.|
 |curFile|indata_filename||
 |outdataLib|output_folder||
-|auxFile|indata_aux_filename||
+|auxFile||Cette fonctionnalité n'est plus disponible; le processeur Python prend désormais uniquement en charge les données supplémentaires fournies via le fichier histFile.|
 ||instatus_filename|Il s'agit d'un nouveau paramètre facultatif dans le processeur Python qui permet de spécifier les valeurs d'état initiales.|
 |histFile|indata_hist_filename||
 |histStatus|instatus_hist_filename||
@@ -61,7 +61,7 @@ Les noms de paramètres ont été modifiés pour respecter les conventions de d�
 |editGroupFilter||Remplacé par le contrôle de processus EDIT_GROUP_FILTER.|
 |tempLib||N'est plus applicable.|
 |bpOptions||Ne sont plus applicables, ces options étaient TIME, KEEPTEMP et NOBYGRPSTATS.|
-||save_format|Il s'agit d'une nouvelle option du processeur Python, le processeur SAS a produit des ensembles de données SAS. Parquet est actuellement le format d'enregistrement recommandé (.parq), CSV est fourni à des fins de test et de débogage.|
+||save_format|Il s'agit d'une nouvelle option du processeur Python, le processeur SAS a produit des ensembles de données SAS. Les formats Parquet (.parq, .parquet), Arrow IPC (.arrow) ou Feather (.feather) sont actuellement les formats d'enregistrement recommandés, CSV est fourni à des fins de test et de débogage.|
 
 ## Fichiers d'entrée
 
@@ -75,7 +75,7 @@ Dans le processeur SAS, les fichiers de données d'entrée étaient des ensemble
 
 - Les longueurs maximales de la plupart des colonnes de métadonnées ont été augmentées. Par exemple, auparavant, de nombreux champs d'ID avaient une limite de 30 caractères, cette limite a été augmentée à 100 caractères.
 
-- Bien que les fichiers de métadonnées acceptent toujours les valeurs YES/NO ou Y/N, elles sont stockées dans le processeur sous forme de valeurs booléennes et seront donc converties en valeurs Vrai/Faux.
+- Bien que les fichiers de métadonnées acceptent toujours les valeurs 'YES'/'NO' ou 'Y'/'N', elles sont stockées dans le processeur sous forme de valeurs booléennes et seront donc converties en valeurs Vrai/Faux.
 
 - Le processeur Banff dispose toujours d'un modèle Excel pour faciliter la création de fichiers XML comme prévu par le processeur Banff, cependant, la macro Excel a été supprimée du modèle et le package banffprocessor inclut désormais un utilitaire pour convertir le classeur Excel en XML. Cet utilitaire peut être appelé à partir de la ligne de commande ou à partir d'un programme Python. L'utilitaire de ligne de commande s'appelle `banffconvert`. L'utilitaire est défini dans `banffprocessor.util.metadata_excel_to_xml`
 
@@ -86,7 +86,7 @@ Dans le processeur SAS, les fichiers de données d'entrée étaient des ensemble
 |EDITS|La structure n'a pas changé. La syntaxe des modifications n'a pas changé.|
 |EDITGROUPS|Aucun changement.|
 |VERIFYEDITSPECS|Aucun changement.|
-|OUTLIERSPECS|Aucun changement.|
+|OUTLIERSPECS|De nouvelles colonnes `lowerp` et `upperp` ont été ajoutées pour supporter les nouvelles fonctionnalités de Python Banff. Voir [la documentation mise à jour de Banff](https://gitlab.k8s.cloud.statcan.ca/gensys/banff/banff-procs/-/blob/main/docs/FR/Procedure%20Guides/outlier.md) pour une description de leur utilisation.|
 |ERRORLOCSPECS|Aucun changement.|
 |DONORSPECS|Aucun changement.|
 |ESTIMATORSPECS|Aucun changement.|

@@ -16,7 +16,7 @@ class ProcessControls(MetadataClass):
     def __init__(self, controlid: str, parameter: str, value: str | None = None,
                  targetfile: str | None = None, dbconn: duckdb.DuckDBPyConnection = duckdb) -> None:
         """Validate and create metadata entry, if validation passes."""
-        self.controlid = controlid
+        self.controlid = controlid.strip() if controlid else None
 
         msg = _("ProcessControl record with controlid {} ").format(controlid)
 
@@ -42,14 +42,14 @@ class ProcessControls(MetadataClass):
                 msg += _("may not contain any ';' characters in the value field.")
                 raise MetadataConstraintError(msg)
 
-            self.targetfile = targetfile.casefold()
+            self.targetfile = targetfile.strip().casefold()
             if(self.parameter is ProcessControlType.ROW_FILTER):
                 # We take this in the case it is given. Table names we would want
                 # lower-case but column names could be anything. If this was
                 # parameterized more we could be ore granular but without it
                 # we have to expect/tell users to use original case for columns and
                 # lower case for table names
-                self.value = value
+                self.value = value.strip()
             elif(self.parameter is ProcessControlType.COLUMN_FILTER):
                 self.value = [x.strip() for x in value.split(",")]
             else:
@@ -64,8 +64,7 @@ class ProcessControls(MetadataClass):
         """Create duckdb table to store the metadata."""
         cls.setup(dbconn=dbconn)
 
-        # Only value must be unique between the same controlid, parameter and targetfile
-        # thus our key is made up of all 4 fields.
+        # Only value must be unique between the same controlid, parameter and targetfile, thus our key is made up of all 4 fields.
         create_statement =  f"""CREATE TABLE banff.{cls.__name__} (
             controlid VARCHAR,
             parameter VARCHAR,
@@ -106,10 +105,7 @@ class ProcessControls(MetadataClass):
 <xs:element name="parameter">
 <xs:simpleType>
 <xs:restriction base="xs:string">
-<xs:enumeration value="column_filter"/>
-<xs:enumeration value="exclude_rejected"/>
-<xs:enumeration value="row_filter"/>
-<xs:enumeration value="edit_group_filter"/>
+<xs:minLength value="1"/>
 </xs:restriction>
 </xs:simpleType>
 </xs:element>
@@ -129,7 +125,6 @@ class ProcessControls(MetadataClass):
 </xs:complexType>
 </xs:element>
 </xs:schema>"""
-
 
 class ProcessControlType(Enum, metaclass=CaseInsensitiveEnumMeta):
     """Define process control type.

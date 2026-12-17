@@ -270,6 +270,8 @@ erDiagram
         string sigma
         string side
         real startcentile
+        int lowerp
+        int upperp
         boolean acceptzero
     }
     PRORATESPECS {

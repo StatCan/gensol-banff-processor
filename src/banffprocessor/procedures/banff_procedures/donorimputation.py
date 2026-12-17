@@ -1,10 +1,13 @@
+"""Wrapper class for calling the DonorImputation Banff proc and processing the results for a Processor job step."""
+from typing import ClassVar
+
 import banff.exceptions
 from banff import donorimp
 from banff._log import log_levels
 
 # Import must be absolute in order to ensure all modules reference the same global _c_handlers
 import banffprocessor.processor_logger as plg
-from banffprocessor.exceptions import ProcessorInputParameterError
+from banffprocessor.exceptions import MetadataError
 from banffprocessor.metadata.models.donorspecs import Donorspecs
 from banffprocessor.nls import _
 from banffprocessor.procedures import factory
@@ -20,7 +23,8 @@ log_lcl = plg.get_processor_child_logger("donorimputation")
 class DonorImputation:
     """Implements the DonorImputation Banff procedure as a `:class:banffprocessor.procedures.procedure_interface`."""
 
-    output_tables: tuple[str] = ("outdonormap", "outmatching_fields")
+    output_tables: ClassVar[tuple[str]] = ("outdonormap", "outmatching_fields")
+    registered_proc_names: ClassVar[list[str]] = ["donorimputation", "donorimp"]
 
     @classmethod
     def execute(cls, processor_data: ProcessorData) -> int:
@@ -28,23 +32,25 @@ class DonorImputation:
         # alias the param name to shorten references
         bp = processor_data
         job_step = bp.current_job_step
+
         donor_spec = bp.metaobjects.get_specs_obj(Donorspecs, job_step.specid)
+        if(donor_spec is None):
+            msg = _("No donorspecs records were found with specid {}.").format(job_step.specid)
+            log_lcl.error(msg)
+            raise MetadataError(msg)
 
         # errorNumber DI01
         if(job_step.editgroupid is None or not job_step.editgroupid):
-            msg = _("No editgroupid present for seqno {} under job with "
-                    "jobid {}. editgroupid is required for DonorImputation.").format(job_step.seqno,
-                                                                                     job_step.jobid)
-            log_lcl.exception(msg)
-            raise ProcessorInputParameterError(msg)
+            msg = _("No editgroupid present. editgroupid is required for DonorImputation.")
+            log_lcl.error(msg)
+            raise MetadataError(msg)
 
         # Get the edit string
         proc_edits = bp.metaobjects.get_edits_string(job_step.editgroupid)
         if(not proc_edits):
-            msg = _("No edits found in Edits table for editgroupid {} at seqno {} under job with jobid {}. "
-                    "Edits are required for DonorImputation.").format(job_step.editgroupid, job_step.seqno, job_step.jobid)
-            log_lcl.exception(msg)
-            raise ProcessorInputParameterError(msg)
+            msg = _("No edits found in Edits table for editgroupid {}. Edits are required for DonorImputation.").format(job_step.editgroupid)
+            log_lcl.error(msg)
+            raise MetadataError(msg)
 
         proc_post_edits = bp.metaobjects.get_edits_string(donor_spec.posteditgroupid) if donor_spec.posteditgroupid else None
         mustmatch_varlist = bp.metaobjects.get_varlist_fieldids(donor_spec.mustmatchid) if donor_spec.mustmatchid else []
@@ -105,4 +111,4 @@ class DonorImputation:
 
 def register(factory: factory) -> None:
     """Register this procedure class in the Banff processor procedure factory."""
-    factory.register(["donorimputation", "donorimp"], DonorImputation)
+    factory.register(DonorImputation.registered_proc_names, DonorImputation)
