@@ -16,7 +16,7 @@ Imputation strategies are defined using XML files, an Excel template has been pr
 
 ## Project Overview
 
-The Banff Processor was originally written in SAS 9 using the SAS macro language. In 2023-24, the Banff Processor was redeveloped as a python package and released as version 2. New features were added such as Process Controls and Process Blocks. The Banff Processor is tested under Python versions 3.11, 3.12 and 3.13.
+The Banff Processor was originally written in SAS 9 using the SAS macro language. In 2023-24, the Banff Processor was redeveloped as a python package and released as version 2. New features were added such as Process Controls and Process Blocks. The Banff Processor is tested under Python versions 3.11, 3.12, 3.13 and 3.14.
 
 ## Installation
 
@@ -78,7 +78,7 @@ Les stratégies d'imputation sont définies à l'aide de fichiers XML. Un modèl
 
 ## Aperçu du projet
 
-Le processeur Banff a été initialement écrit en SAS 9 à l'aide du langage macro SAS. En 2023-24, le processeur Banff a été redéveloppé sous forme de package Python et publié en version 2. De nouvelles fonctionnalités ont été ajoutées, telles que les contrôles de processus et les blocs de processus. Le processeur Banff a été testé sous les versions 3.11, 3.12 et 3.13 de Python.
+Le processeur Banff a été initialement écrit en SAS 9 à l'aide du langage macro SAS. En 2023-24, le processeur Banff a été redéveloppé sous forme de package Python et publié en version 2. De nouvelles fonctionnalités ont été ajoutées, telles que les contrôles de processus et les blocs de processus. Le processeur Banff a été testé sous les versions 3.11, 3.12, 3.13 et 3.14 de Python.
 
 ## Installation
 
