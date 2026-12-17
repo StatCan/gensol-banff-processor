@@ -40,7 +40,7 @@ def convert_excel_to_xml(in_file: str, out_dir: str | None = None) -> None:
     # Verify in_file is indeed a file
     if not Path(in_file).is_file():
         msg = _("{} does not exist or is not a file.").format(in_file)
-        log_lcl.exception(msg)
+        log_lcl.error(msg)
         raise FileNotFoundError(msg)
 
     # If no output directory was provided, the default is the same location as the Excel file
@@ -48,7 +48,7 @@ def convert_excel_to_xml(in_file: str, out_dir: str | None = None) -> None:
          out_dir = Path(in_file).parent
     elif not Path(out_dir).is_dir():
         msg = _("{} does not exist or is not a directory.").format(out_dir)
-        log_lcl.exception(msg)
+        log_lcl.error(msg)
         raise NotADirectoryError(msg)
 
     # Create dictionaries from the Excel sheets and the expected columns
@@ -99,8 +99,7 @@ def _write_xml_data_file(sheet_name: str, sheet_df: pd.DataFrame, columns: tuple
 
     # write to the xml file
     with Path(file_name).open("w") as f:
-        for line in xml_data:
-            f.write(line)
+        f.writelines(xml_data)
 
 def _create_column_dict() -> dict:
     """Create a directory for the columns of the banff processor metadata.
@@ -115,8 +114,8 @@ def _create_column_dict() -> dict:
     sheet_cols["VERIFYEDITSSPECS"] = ("specid", "imply", "extremal")
     sheet_cols["OUTLIERSPECS"] = ("specid", "method", "side", "varid",
                                   "withid", "mii", "mei", "mdm","exponent",
-                                  "sigma", "betai", "betae", "startcentile",
-                                  "minobs","acceptzero", "weight", "dataexclvar")
+                                  "sigma", "betai", "betae", "startcentile", "lowerp", "upperp",
+                                  "minobs", "acceptzero", "weight", "dataexclvar")
     sheet_cols["ERRORLOCSPECS"] = ("specid", "cardinality", "timeperobs", "weightid")
     sheet_cols["DONORSPECS"] = ("specid", "mindonors", "pcentdonors", "n", "eligdon",
                                 "random", "nlimit", "mrl", "dataexclvar", "mustmatchid",
@@ -143,8 +142,10 @@ def get_args(args:list | str | None = None) -> argparse.ArgumentParser:
 
     Example args -> ["my_filename.xlsx", "-o", "/my/out/folder", "-l", "fr"]
     """
-    parser = argparse.ArgumentParser(description="Create XML files from an Excel spreadsheet that was created based on the Banff Processor metadata templete.\n\n"
-                                     "Créer des fichiers XML à partir d'une feuille de calcul Excel créée sur la base du modèle de métadonnées du processeur Banff.",
+    parser = argparse.ArgumentParser(description="Create XML files from an Excel spreadsheet that was "
+                                     "created based on the Banff Processor metadata templete.\n\n"
+                                     "Créer des fichiers XML à partir d'une feuille de calcul Excel créée "
+                                     "sur la base du modèle de métadonnées du processeur Banff.",
                                      formatter_class=RawTextHelpFormatter)
 
     # First argument is positional, required by default

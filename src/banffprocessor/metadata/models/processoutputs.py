@@ -10,8 +10,8 @@ class ProcessOutputs(MetadataClass):
 
     def __init__(self, process: str, output_name: str, dbconn: duckdb.DuckDBPyConnection=duckdb) -> None:
         """Validate and create metadata entry, if validation passes."""
-        self.process = process.casefold()
-        self.output_name = output_name.casefold()
+        self.process = process.strip().casefold() if process else None
+        self.output_name = output_name.strip().casefold() if output_name else None
 
         # Note that the order of attributes must match the order in the create statement
         statement = f"INSERT INTO banff.{self.__class__.__name__} VALUES (?, ?)" # noqa: S608

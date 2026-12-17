@@ -10,26 +10,25 @@ from banffprocessor.nls import _
 class Errorlocspecs(MetadataClass):
     """Metadata class for ErrorLoc specifications."""
 
-    def __init__(self, specid :str, cardinality: float | None =None, timeperobs: float | None =None,
-                 weightid :str | None = None, dbconn: duckdb.DuckDBPyConnection = duckdb) -> None:
+    def __init__(self, specid: str, cardinality: float | None = None, timeperobs: float | None = None,
+                 weightid: str | None = None, dbconn: duckdb.DuckDBPyConnection = duckdb) -> None:
         """Validate and create metadata entry, if validation passes."""
-        self.specid = specid
-        self.cardinality = None if cardinality is None else float(cardinality)
+        msg = _("Constraint violated in {} table: ").format(self.__class__.__name__)
+        self.specid = specid.strip() if specid else None
 
+        self.cardinality = float(cardinality) if cardinality is not None else None
         #constraint invalidCardinality
-        if(self.cardinality is not None) and (self.cardinality <= 0):
-            msg = _("Constraint violated in {} table: ").format(self.__class__.__name__)
+        if self.cardinality is not None and self.cardinality <= 0:
             msg += _("{} value must be greater than {}.").format("Cardinality", "0")
             raise MetadataConstraintError(msg)
 
-        self.timeperobs = None if timeperobs is None else float(timeperobs)
+        self.timeperobs = float(timeperobs) if timeperobs is not None else None
         #constraint invalidTimeperObs
         if(self.timeperobs is not None) and (self.timeperobs <= 0):
-            msg = _("Constraint violated in {} table: ").format(self.__class__.__name__)
             msg += _("{} value must be greater than {}.").format("TimeperObs", "0")
             raise MetadataConstraintError(msg)
 
-        self.weightid = weightid
+        self.weightid = weightid.strip() if weightid else None
 
         # Note that the order of attributes must match the order in the create statement
         statement = f"INSERT INTO  banff.{self.__class__.__name__} VALUES (?, ?, ?, ?)" # noqa: S608

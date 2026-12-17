@@ -1,3 +1,4 @@
+"""Processor-focused pseudo-extension to the Banff logging module with support for adding a file handler."""
 import logging
 import sys
 import warnings
@@ -60,7 +61,7 @@ def add_file_handlers(log_directory: str | Path = ".//",
     """
     logger = blg.get_top_logger()
 
-    global _c_handlers  # refer to module-level variable
+    global _c_handlers  # refer to module-level variable #noqa: PLW0603
 
     handlers = []
     for h in logger.handlers:
@@ -114,15 +115,15 @@ def add_file_handlers(log_directory: str | Path = ".//",
     print(_("Logging to {}").format(handler.baseFilename)) # noqa: T201
 
 def setup_processor_logger() -> logging.Logger:
-    """Setup the Processor logger by initializing and configuring console and file output.
+    """Set up the Processor logger by initializing and configuring console and file output.
 
-    :return: _description_
+    :return: The logger set up for file output.
     :rtype: logging.Logger
     """
     top_logger = blg.get_top_logger()
 
     # The only thing we want printed to console are ERRORs and single-line proc headers
-    console_handler = [h for h in top_logger.handlers if isinstance(h, logging.StreamHandler)][0]
+    console_handler = next(h for h in top_logger.handlers if isinstance(h, logging.StreamHandler))
     console_handler.setLevel(blg.log_levels.ERROR)
 
     return blg.init_proc_level(logger_name="processor", trace_level=blg.log_levels.DEBUG)
@@ -141,7 +142,7 @@ def get_child_stream_logger(name: str) -> logging.Logger:
 
     # Get the stream used in the top-level streamhandler
     top_logger = blg.get_top_logger()
-    console_handler = [h for h in top_logger.handlers if isinstance(h, logging.StreamHandler)][0]
+    console_handler = next(h for h in top_logger.handlers if isinstance(h, logging.StreamHandler))
 
     # We want the console handler here to be as permissive as possible
     new_handler = logging.StreamHandler(console_handler.stream)
@@ -154,5 +155,4 @@ def get_child_stream_logger(name: str) -> logging.Logger:
 
 def get_c_handlers() -> list[logging.FileHandler]:
     """Get list of logging handler(s) which C code output should be written to."""
-    global _c_handlers
     return _c_handlers

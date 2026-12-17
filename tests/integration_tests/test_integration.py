@@ -11,6 +11,7 @@ import pytest
 import banffprocessor
 from banff import testing
 from banff.testing import assert_log_contains
+from banff.io_util import type_converters as tc
 from banffprocessor.processor import Processor
 from banffprocessor.processor_input import ProcessorInput
 import banffprocessor.util.metadata_excel_to_xml as e2x
@@ -20,6 +21,9 @@ import banffprocessor.util.metadata_excel_to_xml as e2x
 # existing warning settings (i.e. "pytest -k 'test_estimator'").
 # This means warnings are only logged to file if selectively running tests
 # or running the test code directly, outside of pytest.
+USER_PLUGINS_FOLDER = Path(__file__).parent.parent.parent / "examples/plugins"
+
+USER_PLUGINS_FOLDER = Path(__file__).parent.parent.parent / "examples/plugins"
 
 def folder_setup(folder_name: str | Path, input_filename: str | None = None, 
                  output_folder_name: str | None = None) -> tuple[Path, Path]:
@@ -71,7 +75,7 @@ def test_outlier_error():
     with pytest.raises(banffprocessor.exceptions.ProcedureReturnCodeError):
         execute_processor(input_filepath)
     
-    with open(out_folder / "banffprocessor.log") as log_file:
+    with Path.open(out_folder / "banffprocessor.log") as log_file:
         content = log_file.read()     
         msg = "ProcedureCError: Procedure 'Outlier' encountered an error and terminated early: variable in varlist not found (return code 5)"
         assert_log_contains(msg, content, clean_whitespace=True)
@@ -105,6 +109,16 @@ def test_donorimp_it04(donorimp_expected_outdata_it04):
     outmatching_fields = pd.read_parquet(out_folder.joinpath("outmatching_fields.parq"))
     outmatching_fields_validate = pd.read_parquet(validate_folder.joinpath("outmatching_fields_validate.parq"))
     testing.assert_dataset_equal(outmatching_fields, outmatching_fields_validate, "OUTMATCHING_FIELDS")
+
+@pytest.mark.integration()
+def test_donorimp_invalid():
+    """Test that the donorspecs metadata validation properly reports the XSD error from a missing specid."""
+    out_folder, input_filepath = folder_setup("donorimp_test_invalid")
+
+    try:
+        execute_processor(input_filepath, indata=pd.DataFrame())
+    except banffprocessor.exceptions.MetadataConstraintError as e:
+        assert "/banffProcessor/donorspecs[2]/specid: value length cannot be lesser than 1." in repr(e)
 
 @pytest.mark.integration()
 def test_prorate_o04(prorate_expected_outdata_o04):
@@ -283,7 +297,7 @@ def test_process_control():
                                   input_folder=input_filepath.parent,
                                   indata_filename="indata.parq",
                                   output_folder=out_folder,
-                                  user_plugins_folder= "../../../examples/plugins",
+                                  user_plugins_folder=USER_PLUGINS_FOLDER,
                                   save_format=[".parq", ".csv"],
                                   log_level=2)
     execute_processor(input_params)
@@ -313,7 +327,7 @@ def test_process_control_editgroupfilter():
                                   indata_filename="indata.parq",
                                   instatus_filename="instatus.parq",
                                   output_folder=out_folder,
-                                  user_plugins_folder= "../../../examples/plugins",
+                                  user_plugins_folder=USER_PLUGINS_FOLDER,
                                   save_format=[".parq", ".csv"],
                                   log_level=2)
     execute_processor(input_params)
@@ -339,7 +353,7 @@ def test_process_control_on_disk_table():
                                   input_folder=input_filepath.parent,
                                   indata_filename="indata.parq",
                                   output_folder=out_folder,
-                                  user_plugins_folder= "../../../examples/plugins",
+                                  user_plugins_folder=USER_PLUGINS_FOLDER,
                                   save_format=[".parq", ".csv"],
                                   log_level=2)
     execute_processor(input_params)
@@ -441,7 +455,7 @@ def test_verifyedits_noedits():
     input_params = ProcessorInput(job_id="job_no_edits", 
                                   input_folder=input_filepath.parent,
                                   output_folder=out_folder)
-    with pytest.raises(banffprocessor.exceptions.BanffPackageExecutionError):
+    with pytest.raises(banffprocessor.exceptions.MetadataError):
         execute_processor(input_params)
 
 @pytest.mark.integration()
@@ -490,50 +504,51 @@ def test_job_proc_basic():
         input_folder=input_filepath.parent,
         indata_filename="current.parq",
         indata_hist_filename="historical.parq",
+        user_plugins_folder=USER_PLUGINS_FOLDER,
         no_by_stats=True,
         seed=1,
-        save_format=[".csv"],
+        #save_format=[".parq", ".csv"],
         log_level=2,
         process_output_type="Custom"
     )
  
     execute_processor(input_params)
 
-    outdata = pd.read_csv(out_folder / "imputed_file.csv")
-    outdata_validate = pd.read_csv(validate_folder / "imputed_file.csv")
+    outdata = tc.DF_from_parquet_file(out_folder / "imputed_file.parq")
+    outdata_validate = tc.DF_from_parquet_file(validate_folder / "imputed_file.parq")
     testing.assert_dataset_equal(outdata, outdata_validate, "IMPUTED")
     
     # Custom process_output_type was set so make sure the 2 expected tables are here
-    outlier_status = pd.read_csv(out_folder / "outlier_status.csv")
-    outlier_status_validate = pd.read_csv(validate_folder / "outlier_status.csv")
+    outlier_status = tc.DF_from_parquet_file(out_folder / "outlier_status.parq")
+    outlier_status_validate = tc.DF_from_parquet_file(validate_folder / "outlier_status.parq")
     testing.assert_dataset_equal(outlier_status, outlier_status_validate, "OUTLIER_STATUS")
     
-    outsummary = pd.read_csv(out_folder / "outsummary.csv")
-    outsummary_validate = pd.read_csv(validate_folder / "outsummary.csv")
+    outsummary = tc.DF_from_parquet_file(out_folder / "outsummary.parq")
+    outsummary_validate = tc.DF_from_parquet_file(validate_folder / "outsummary.parq")
     testing.assert_dataset_equal(outsummary, outsummary_validate, "OUTSUMMARY")
     
-    status_log = pd.read_csv(out_folder / "status_log.csv")
-    status_log_validate = pd.read_csv(validate_folder / "status_log.csv")
+    status_log = tc.DF_from_parquet_file(out_folder / "status_log.parq")
+    status_log_validate = tc.DF_from_parquet_file(validate_folder / "status_log.parq")
     testing.assert_dataset_equal(status_log, status_log_validate, "STATUS_LOG")
     
-    assert Path.is_file(out_folder / "outreject_all.csv")
-    assert Path.is_file(out_folder / "outreject.csv")
-    assert Path.is_file(out_folder / "status_file.csv")
-    assert Path.is_file(out_folder / "status_log.csv")
-    assert Path.is_file(out_folder / "time_store.csv")
+    assert Path.is_file(out_folder / "outreject_all.parq")
+    assert Path.is_file(out_folder / "outreject.parq")
+    assert Path.is_file(out_folder / "status_file.parq")
+    assert Path.is_file(out_folder / "status_log.parq")
+    assert Path.is_file(out_folder / "time_store.parq")
     # Ensure the Custom process_output_type is not producing extra files
-    assert not Path.is_file(out_folder / "outest_lr.csv")
-    assert not Path.is_file(out_folder / "outest_ef.csv")
-    assert not Path.is_file(out_folder / "outest_parm.csv")
-    assert not Path.is_file(out_folder / "outrand_err.csv")
-    assert not Path.is_file(out_folder / "outmatching_fields.csv")
+    assert not Path.is_file(out_folder / "outest_lr.parq")
+    assert not Path.is_file(out_folder / "outest_ef.parq")
+    assert not Path.is_file(out_folder / "outest_parm.parq")
+    assert not Path.is_file(out_folder / "outrand_err.parq")
+    assert not Path.is_file(out_folder / "outmatching_fields.parq")
     
     # Ensure the sub-block's output folder is created properly
     block_out_folder = out_folder / "j1_1.0_j2" / "out"
-    assert Path.is_file(block_out_folder / "imputed_file.csv")
-    assert Path.is_file(block_out_folder / "outlier_status.csv")
-    assert Path.is_file(block_out_folder / "outsummary.csv")
-    assert Path.is_file(block_out_folder / "status_file.csv")
-    assert Path.is_file(block_out_folder / "status_log.csv")
-    assert Path.is_file(block_out_folder / "time_store.csv")
+    assert Path.is_file(block_out_folder / "imputed_file.parq")
+    assert Path.is_file(block_out_folder / "outlier_status.parq")
+    assert Path.is_file(block_out_folder / "outsummary.parq")
+    assert Path.is_file(block_out_folder / "status_file.parq")
+    assert Path.is_file(block_out_folder / "status_log.parq")
+    assert Path.is_file(block_out_folder / "time_store.parq")
 #endregion

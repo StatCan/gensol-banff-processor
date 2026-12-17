@@ -1,14 +1,17 @@
 """Abstract Class for Banff Processor Metadata models."""
 
 from io import StringIO
+from pathlib import Path
 
 import duckdb
 import xmlschema
 from defusedxml.ElementTree import parse
 
+import banffprocessor.processor_logger as plg
 from banffprocessor.exceptions import MetadataConstraintError
 from banffprocessor.nls import _
 
+log_lcl = plg.get_processor_child_logger("metadata_objects")
 
 class MetadataClass:
     """Banff Processor Metadata Class.
@@ -48,8 +51,11 @@ class MetadataClass:
             my_schema.validate(xml_tree)
             return my_schema.to_dict(xml_tree)
         except xmlschema.validators.exceptions.XMLSchemaValidationError as e:
-            msg = _("XML Issue detected related to {}: {}").format(e.path, e.reason)
-            raise MetadataConstraintError(msg) from None
+            msg = _("XML Issue detected related to {} file{}: {}. "
+                    "See exception output or the log for more details.",
+                    ).format(Path(xml_file_name).name, f" - {e.path}" if e.path else "", e.reason)
+            log_lcl.exception(msg)
+            raise MetadataConstraintError(msg) from e
 
     @classmethod
     def initialize(cls, dbconn: duckdb.DuckDBPyConnection = duckdb) -> None:

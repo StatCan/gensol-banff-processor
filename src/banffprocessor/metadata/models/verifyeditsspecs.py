@@ -10,21 +10,21 @@ from banffprocessor.nls import _
 class Verifyeditsspecs(MetadataClass):
     """Metadata class for verify edit procedure specifications."""
 
-    def __init__(self, specid: str, imply: int | None =None, extremal: int | None =None,
+    def __init__(self, specid: str, imply: int | None = None, extremal: int | None = None,
                  dbconn: duckdb.DuckDBPyConnection = duckdb) -> None:
         """Validate and create metadata entry, if validation passes."""
-        self.specid = specid
+        self.specid = specid.strip() if specid else None
 
-        self.imply = None if imply is None else int(imply)
+        self.imply = int(imply) if imply is not None else None
         #constraint invalidImply
-        if(self.imply is not None) and (self.imply <= 0):
+        if self.imply is not None and self.imply <= 0:
             msg = _("Constraint violated in {} table: ").format(self.__class__.__name__)
             msg += _("{} value must be greater than {}.").format("Imply", "0")
             raise MetadataConstraintError(msg)
 
-        self.extremal = None if extremal is None else int(extremal)
+        self.extremal = int(extremal) if extremal is not None else None
         #constraint invalidExtremal
-        if(self.extremal is not None) and (self.extremal <= 0):
+        if self.extremal is not None and self.extremal <= 0:
             msg = _("Constraint violated in {} table: ").format(self.__class__.__name__)
             msg += _("{} value must be greater than {}.").format("Extremal", "0")
             raise MetadataConstraintError(msg)

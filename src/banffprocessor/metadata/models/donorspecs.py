@@ -10,73 +10,72 @@ from banffprocessor.nls import _
 class Donorspecs(MetadataClass):
     """Metadata class for donor imputation specifications."""
 
-    def __init__(self, specid: str, n: int, dataexclvar: str | None =None,
-                 posteditgroupid: str | None =None, mustmatchid: str | None =None,
-                 mindonors: int | None =None, pcentdonors: float | None =None,
-                 eligdon: str | None =None, random: bool | None =None, nlimit: int | None =None,
-                 mrl: float | None =None, dbconn: duckdb.DuckDBPyConnection = duckdb) -> None:
+    def __init__(self, specid: str, n: int, dataexclvar: str | None = None,
+                 posteditgroupid: str | None = None, mustmatchid: str | None = None,
+                 mindonors: int | None = None, pcentdonors: float | None = None,
+                 eligdon: str | None = None, random: str | bool | None = None, nlimit: int | None = None,
+                 mrl: float | None = None, dbconn: duckdb.DuckDBPyConnection = duckdb) -> None:
         """Validate and create metadata entry, if validation passes."""
-        self.specid = specid
-        self.mindonors = None if mindonors is None else int(mindonors)
+        msg = _("Constraint violated in {} table: ").format(self.__class__.__name__)
+
+        self.specid = specid.strip() if specid else None
+        self.mindonors = int(mindonors) if mindonors is not None else None
 
         #constraint invalidMinDonors
-        if(self.mindonors is not None) and (self.mindonors < 1):
-            msg = _("Constraint violated in {} table: ").format(self.__class__.__name__)
+        if self.mindonors is not None and self.mindonors < 1:
             msg += _("{} value must be greater than or equal to {}.").format("MinDonors", "1")
             raise MetadataConstraintError(msg)
 
-        self.pcentdonors = None if pcentdonors is None else float(pcentdonors)
+        self.pcentdonors = float(pcentdonors) if pcentdonors is not None else None
         #constraint invalidPcentdonors
-        if(self.pcentdonors is not None) and (self.pcentdonors < 1 or self.pcentdonors >= 100):
-            msg = _("Constraint violated in {} table: ").format(self.__class__.__name__)
+        if self.pcentdonors is not None and (self.pcentdonors < 1 or self.pcentdonors >= 100):
             msg += _("PcentDonors value must be between 1 inclusive and 100 exclusive.")
             raise MetadataConstraintError(msg)
 
-        self.n = int(n)
+        self.n = int(n) if n is not None else None
         #constraint invalidN
-        if(self.n < 1):
-            msg = _("Constraint violated in {} table: ").format(self.__class__.__name__)
+        if self.n < 1:
             msg += _("{} value must be greater than or equal to {}.").format("N", "1")
             raise MetadataConstraintError(msg)
 
-        self.eligdon = eligdon
+        self.eligdon = eligdon.strip().upper() if eligdon else None
+        eligdon_allowed = ["A", "ANY", "O", "ORIGINAL"]
         #constraint invalidEligdon
-        if(self.eligdon is not None) and (self.eligdon.upper() not in {" ", "A", "ANY", "O", "ORIGINAL"}):
-            msg = _("Constraint violated in {} table: ").format(self.__class__.__name__)
-            msg += _("{} value must be one of {}.").format("Eligdon", " ' ', 'A', 'ANY', 'O', 'Original' ")
+        if self.eligdon and self.eligdon not in eligdon_allowed:
+            msg += _("{} value must be one of {}.").format("Eligdon", "".join(f"'{eg}', " for eg in eligdon_allowed)[:-2])
             raise MetadataConstraintError(msg)
 
-        # Currently gives value None if field is empty or whitespace
         #constraint invalidRandom
-        if random is not None and random != " ":
-            if(random.upper() == "Y"):
-                self.random = True
-            elif(random.upper() == "N"):
-                self.random = False
-            else:
-                msg = _("Constraint violated in {} table: ").format(self.__class__.__name__)
-                msg += _("{} value must be one of {}.").format("Random", " ' ', 'Y' or 'N' ")
-                raise MetadataConstraintError(msg)
+        if isinstance(random, bool):
+            self.random = random
         else:
-            self.random = None
+            random = random.strip().upper() if random else None
+            if random:
+                if(random == "Y"):
+                    self.random = True
+                elif(random == "N"):
+                    self.random = False
+                else:
+                    msg += _("{} value must be one of {}.").format("Random", "'Y', 'N'")
+                    raise MetadataConstraintError(msg)
+            else:
+                self.random = None
 
-        self.nlimit = None if nlimit is None else int(nlimit)
+        self.nlimit = int(nlimit) if nlimit is not None else None
         #constraint invalidNlimit
-        if(self.nlimit is not None) and (self.nlimit < 1):
-            msg = _("Constraint violated in {} table: ").format(self.__class__.__name__)
+        if self.nlimit is not None and self.nlimit < 1:
             msg += _("{} value must be greater than or equal to {}.").format("Nlimit", "1")
             raise MetadataConstraintError(msg)
 
-        self.mrl = None if mrl is None else float(mrl)
+        self.mrl = float(mrl) if mrl is not None else None
         #constraint invalidMRL
         if(self.mrl is not None) and (self.mrl <= 0):
-            msg = _("Constraint violated in {} table: ").format(self.__class__.__name__)
             msg += _("{} value must be greater than {}.").format("MRL","0")
             raise MetadataConstraintError(msg)
 
-        self.mustmatchid = mustmatchid
-        self.posteditgroupid = posteditgroupid
-        self.dataexclvar = dataexclvar
+        self.mustmatchid = mustmatchid.strip() if mustmatchid else None
+        self.posteditgroupid = posteditgroupid.strip() if posteditgroupid else None
+        self.dataexclvar = dataexclvar.strip() if dataexclvar else None
 
         # Note that the order of attributes must match the order in the create statement
         statement = f"INSERT INTO  banff.{self.__class__.__name__} VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)" # noqa: S608

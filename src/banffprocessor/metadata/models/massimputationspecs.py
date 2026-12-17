@@ -10,32 +10,36 @@ from banffprocessor.nls import _
 class Massimputationspecs(MetadataClass):
     """Metadata class for mass imputation specifications."""
 
-    def __init__(self, specid: str, mustimputeid: str, mindonors: int | None =None,
-                 pcentdonors: float | None =None, mustmatchid: str | None =None,
-                 random: bool | None =None, nlimit: int | None =None, mrl: float | None =None,
+    def __init__(self, specid: str, mustimputeid: str, mindonors: int | None = None,
+                 pcentdonors: float | None = None, mustmatchid: str | None = None,
+                 random: str | bool | None = None, nlimit: int | None = None, mrl: float | None = None,
                  dbconn: duckdb.DuckDBPyConnection = duckdb) -> None:
         """Validate and create metadata entry, if validation passes."""
-        self.specid = specid
-        self.mustimputeid = mustimputeid
-        self.mindonors = None if mindonors is None else int(mindonors)
-        self.pcentdonors = None if pcentdonors is None else float(pcentdonors)
-        self.mustmatchid = mustmatchid
+        self.specid = specid.strip() if specid else None
+        self.mustimputeid = mustimputeid.strip() if mustimputeid else None
+        self.mindonors = int(mindonors) if mindonors is not None else None
+        self.pcentdonors = float(pcentdonors) if pcentdonors is not None else None
+        self.mustmatchid = mustmatchid.strip() if mustmatchid else None
 
         # Currently gives value None if field is empty or whitespace
-        if(random is not None and random != " "):
-            if(random.upper() == "Y"):
-                self.random = True
-            elif(random.upper() == "N"):
-                self.random = False
-            else:
-                msg = _("Constraint violated in {} table: ").format(self.__class__.__name__)
-                msg += _("{} value must be one of {}.").format("Random", " ' ', 'Y', 'N' ")
-                raise MetadataConstraintError(msg)
+        if isinstance(random, bool):
+            self.random = random
         else:
-            self.random = None
+            random = random.upper().strip() if random else None
+            if random:
+                if(random == "Y"):
+                    self.random = True
+                elif(random == "N"):
+                    self.random = False
+                else:
+                    msg = _("Constraint violated in {} table: ").format(self.__class__.__name__)
+                    msg += _("{} value must be one of {}.").format("Random", "'Y', 'N'")
+                    raise MetadataConstraintError(msg)
+            else:
+                self.random = None
 
-        self.nlimit = None if nlimit is None else int(nlimit)
-        self.mrl = None if mrl is None else float(mrl)
+        self.nlimit = int(nlimit) if nlimit is not None else None
+        self.mrl = float(mrl) if mrl is not None else None
 
         # Note that the order of attributes must match the order in the create statement
         statement = f"INSERT INTO  banff.{self.__class__.__name__} VALUES (?, ?, ?, ?, ?, ?, ?, ?)" # noqa: S608

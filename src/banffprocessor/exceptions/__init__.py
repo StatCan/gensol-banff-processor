@@ -3,6 +3,9 @@
 class MetadataConstraintError(Exception):
     """Identifies errors during the import of metadata when a constraint is violated by a value read in from a table."""
 
+class MetadataError(Exception):
+    """Identifies errors caused by erroneous metadata values, such as ID's with no matching rows in other tables."""
+
 class ProcessorInputParameterError(Exception):
     """Identifies errors in or from parameters supplied in the input parameter file or directly when creating or using the object."""
 

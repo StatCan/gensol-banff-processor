@@ -11,12 +11,12 @@ class Varlists(MetadataClass):
     def __init__(self, varlistid: str, seqno: float, fieldid: str,
                  dbconn: duckdb.DuckDBPyConnection = duckdb) -> None:
         """Validate and create metadata entry, if validation passes."""
-        self.varlistid = varlistid
-        self.seqno = float(seqno)
+        self.varlistid = varlistid.strip() if varlistid else None
+        self.seqno = float(seqno) if seqno is not None else None
 
         # createRelationalTables.sas L316 checks for fieldid's validity
         # as a SAS field name. Probably unecessary here.
-        self.fieldid = fieldid
+        self.fieldid = fieldid.strip() if fieldid else None
 
         # Note that the order of attributes must match the order in the create statement
         statement = f"INSERT INTO  banff.{self.__class__.__name__} VALUES (?, ?, ?)" # noqa: S608

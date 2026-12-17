@@ -12,8 +12,8 @@ class Editgroups(MetadataClass):
 
     def __init__(self, editgroupid: str, editid: str, dbconn: duckdb.DuckDBPyConnection = duckdb) -> None:
         """Validate and create metadata entry, if validation passes."""
-        self.editgroupid = editgroupid
-        self.editid = editid
+        self.editgroupid = editgroupid.strip() if editgroupid else None
+        self.editid = editid.strip() if editid else None
 
         # Note that the order of attributes must match the order in the create statement
         statement = f"INSERT INTO  banff.{self.__class__.__name__} VALUES (?, ?)" # noqa: S608

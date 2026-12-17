@@ -81,7 +81,7 @@ class ExcludeData:
             # we will not lose anything if the data is needed later, it just needs to be added
             # back in a seperate step, like in these test plugins
             if isinstance(indata, pa.Table):
-                processor_data.indata = duckdb.sql(f"SELECT * from {temp_table_kept}").arrow()
+                processor_data.indata = duckdb.sql(f"SELECT * from {temp_table_kept}").to_arrow_table()
             else:
                 processor_data.indata = duckdb.sql(f"SELECT * from {temp_table_kept}").to_df()
 

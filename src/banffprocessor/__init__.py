@@ -1,16 +1,24 @@
+"""The Banff Processor."""
 import os
 import sys
 from importlib.metadata import PackageNotFoundError, version
 
 import banff
 import pandas as pd
+from banff import logging as blg
 
 import banffprocessor.nls
+from banffprocessor.nls import _
 from banffprocessor.nls.nls import SupportedLanguage
+
+log_lcl = blg.get_top_logger()
 
 # get version from package metadata
 try:
     __version__ = version("banffprocessor")
+    # Currently we configure the log to not print anything below an error to the console, but if we do it here
+    # before we configure the logger in processor.py we can log the version before this happens
+    log_lcl.info(_("Importing Banff Processor package version {}").format(__version__))
 except PackageNotFoundError:
     __version__ = "Unknown/Inconnue"
 
@@ -32,3 +40,5 @@ def set_language(new_lang : SupportedLanguage = SupportedLanguage.en) -> None:
     """
     banffprocessor.nls.set_language(lang=new_lang)
     banff.set_language(new_lang)
+
+log_lcl.info(_("Banff Processor package imported"))

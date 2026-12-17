@@ -112,7 +112,6 @@ Les paramètres d'entrée sont spécifiés dans un fichier `.json` ou un objet `
 |job_id|L'ID de stratégie de votre `jobs.xml` que vous souhaitez exécuter.|Y|
 |unit_id|La variable d'identification de l'unité est l'identifiant unique sur les fichiers de microdonnées pour la stratégie|Y|
 |indata_filename|Le nom de fichier ou le chemin d'accès complet de votre fichier de données d'entrée/actuel|Y (sauf si vous exécutez uniquement *VerifyEdits*)|
-|indata_aux_filename|Le nom de fichier ou le chemin d'accès complet de votre fichier de données auxiliaires|N|
 |indata_hist_filename|Le nom de fichier ou le chemin d'accès complet de votre fichier de données historiques|N|
 |instatus_hist_filename|Le nom de fichier ou le chemin d'accès complet de votre fichier de données d'état historique|N|
 |instatus_filename|Le nom de fichier ou le chemin d'accès complet d'un fichier d'état à utiliser comme entrée pour le premier processus de votre stratégie nécessitant un fichier d'état.[^1]|N|
@@ -135,7 +134,6 @@ Exemple de fichier d'entrée JSON:
     "job_id": "j1",
     "unit_id": "ident",
     "indata_filename": "indata.parq",
-    "indata_aux_filename": "C:\\full\\filepath\\to\\auxdata.parq",
     "indata_hist_filename": "histdata.parq",
     "instatus_hist_filename": "histstatus.parq",
     "instatus_filename": "instatus.parq",
@@ -178,7 +176,8 @@ my_bp = Processor(input_params)
 Remarques:
 
 - Tous les emplacements de dossier peuvent être indiqués sous forme de chemins de fichiers absolus ou relatifs au dossier d'entrée (soit l'emplacement du fichier .json d'entrée, soit le paramètre input_folder fourni si vous créez des entrées en ligne comme indiqué ci-dessus).
-- Cet emplacement input_folder est également utilisé comme emplacement par défaut pour d'autres fichiers requis par le processeur si aucune valeur n'est fournie pour eux, tels que les métadonnées, les fichiers de données d'entrée et les procédures définies par l'utilisateur
+  - Cet emplacement input_folder est également utilisé comme emplacement par défaut pour d'autres fichiers requis par le processeur si aucune valeur n'est fournie pour eux, tels que les métadonnées, les fichiers de données d'entrée et les procédures définies par l'utilisateur
+  - input_folder peut être omis lors de la fourniture de paramètres Python si vous indiquez des emplacements pour output_folder et metadata_folder
 - Les chemins de fichiers doivent avoir des barres obliques inverses `\` échappées en les remplaçant par une double barre oblique inverse `\\`. Par exemple, `C:\this\is\a\filepath` deviendrait `C:\\this\\is\\a\\filepath`
 - Les champs qui ne sont pas nécessaires à l'exécution des procédures décrites dans votre fichier de tâches peuvent être omis ou laissés vides
 - Le format `CSV` a été inclus à des fins de test et n'est pas destiné à la production. Parquet est actuellement le format recommandé pour la production pour des raisons liées à la précision, aux performances et à l'efficacité
@@ -219,7 +218,6 @@ from banffprocessor.processor import Processor
 import pandas as pd
 
 indata = pd.DataFrame()
-indata_aux = pd.DataFrame()
 instatus = pd.DataFrame()
 ...
 # Chargez vos dataframes avec des données
@@ -231,7 +229,7 @@ bp.save_outputs()
 
 ## Procédures définies par l'utilisateur
 
-En plus des procédures Banff standard automatiquement intégrées au processeur, vous pouvez également inclure vos propres fichiers `.py` implémentant des procédures personnalisées. Par défaut, le processeur recherchera les fichiers Python placés dans un sous-dossier `\plugins` au même emplacement que votre fichier JSON d'entrée. Vous pouvez également fournir un emplacement spécifique pour charger les plugins dans le paramètre `user_plugins_folder` de votre fichier JSON d'entrée. Vous pouvez fournir autant de fichiers de plugin que nécessaire pour votre travail, et chaque fichier de plugin peut contenir autant de classes de procédures que vous le souhaitez tant que chaque classe est enregistrée dans une méthode `register()`.
+En plus des procédures Banff standard automatiquement intégrées au processeur, vous pouvez également inclure vos propres fichiers `.py` implémentant des procédures personnalisées. Par défaut, le processeur recherchera les fichiers Python placés dans un sous-dossier `\plugins` situé au même emplacement que votre fichier JSON d'entrée, si celui-ci a été fourni. Vous pouvez également fournir un emplacement spécifique pour charger les plugins dans le paramètre `user_plugins_folder` de votre fichier JSON d'entrée. Les plugins sont chargées uniquement à partir du dossier principal. Les sous-dossiers ne sont pas explorés. Vous pouvez fournir autant de fichiers de plugin que nécessaire pour votre travail, et chaque fichier de plugin peut contenir autant de classes de procédures que vous le souhaitez tant que chaque classe est enregistrée dans une méthode `register()`.
 
 Votre plugin doit définir une classe qui implémente le protocole `ProcedureInterface` qui se trouve dans les fichiers sources du package à `\src\banffprocessor\procedures\procedure_interface.py`. Votre classe d'implémentation doit avoir exactement les mêmes noms d'attributs et les mêmes signatures de fonctions que l'interface. Voici un exemple de plugin qui implémente le protocole:
 
@@ -341,7 +339,6 @@ Un ID de contrôle peut être utilisé autant de fois que nécessaire par `targe
 |--|--|
 |status_log|Contient tous les fichiers `outstatus` produits ajoutés dans l'ordre|
 |indata|Les données d'entrée de l'étape de travail en cours. Alias: imputed_file|
-|indata_aux|Les données d'entrée auxiliaires.|
 |indata_hist|Les données d'entrée historiques.|
 |instatus|Les données d'état d'entrée de l'étape de travail en cours. Alias: status_file|
 |instatus_hist|Les données d'état d'entrée historiques.|

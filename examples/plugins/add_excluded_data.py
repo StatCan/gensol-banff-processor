@@ -62,7 +62,7 @@ class AddExcludedData:
             # superset of indata and update_imputed_file will only update existing records
             # Instead, overwrite indata directly
             if isinstance(indata, pa.Table):
-                processor_data.indata = duckdb.sql(f"SELECT * from {temp_table_kept};").arrow()
+                processor_data.indata = duckdb.sql(f"SELECT * from {temp_table_kept};").to_arrow_table()
             else:
                 processor_data.indata = duckdb.sql(f"SELECT * from {temp_table_kept};").to_df()
 

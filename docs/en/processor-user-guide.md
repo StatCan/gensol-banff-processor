@@ -114,7 +114,6 @@ Input parameters are specified in a `.json` file or a `ProcessorInput` object, e
 |job_id|The job id from your `jobs.xml` you wish to run.|Y|
 |unit_id|The unit id variable is the unique identifier on micro data files for the job|Y|
 |indata_filename|The filename or full filepath of your input/current data file|Y (unless running only *VerifyEdits*)|
-|indata_aux_filename|The filename or full filepath of your auxiliary data file|N|
 |indata_hist_filename|The filename or full filepath of your historic data file|N|
 |instatus_hist_filename|The filename or full filepath of your historic status data file|N|
 |instatus_filename|The filename or full filepath of a status file to use as input to the first proc in your job requiring a status file. [^1]|N|
@@ -137,7 +136,6 @@ Example JSON input file:
     "job_id": "j1",
     "unit_id": "ident",
     "indata_filename": "indata.parq",
-    "indata_aux_filename": "C:\\full\\filepath\\to\\auxdata.parq",
     "indata_hist_filename": "histdata.parq",
     "instatus_hist_filename": "histstatus.parq",
     "instatus_filename": "instatus.parq",
@@ -181,6 +179,7 @@ Notes:
 
 - All folder locations may be given as absolute filepaths or relative to the input folder (either the location of the input .json file or the supplied input_folder parameter if creating inputs inline as demonstrated above).
   - This input_folder location is also used as the default location for other files required by the processor should no value be provided for them, such as metadata, input data files and user-defined procedures
+  - input_folder may be omitted when providing Python parameters if you include locations for output_folder and metadata_folder
 - File paths must have any backslashes `\` escaped by replacing them with a double-backslash `\\`. For example, `C:\this\is\a\filepath` would become `C:\\this\\is\\a\\filepath`
 - Fields that are not required to run the procedures outlined in your jobs file can be omitted or left empty
 - The `CSV` format has been included for testing purposes and is not intended for production, parquet is currently the recommended format for production for reasons related to accuracy, performance and efficiency
@@ -221,7 +220,6 @@ from banffprocessor.processor import Processor
 import pandas as pd
 
 indata = pd.DataFrame()
-indata_aux = pd.DataFrame()
 instatus = pd.DataFrame()
 ...
 # Load your dataframes with data
@@ -233,7 +231,7 @@ bp.save_outputs()
 
 ## User-Defined Procedures
 
-In addition to the standard Banff Procedures automatically integrated into the processor, you may also include your own `.py` files implementing custom procedures. By default the Processor will look for python files placed in a `\plugins` subfolder in the same location as your input JSON file. Alternatively you may provide a specific location to load plugins from in the `user_plugins_folder` parameter of your input JSON file. You may provide as many plugin files as needed for your job, and each plugin file may contain as many procedure classes as you wish so long as each class is registered in a `register()` method.
+In addition to the standard Banff Procedures automatically integrated into the processor, you may also include your own `.py` files implementing custom procedures. By default the Processor will look for python files placed in a `\plugins` subfolder in the same location as your input JSON file, if one was provided. Alternatively you may provide a specific location to load plugins from in the `user_plugins_folder` parameter of your input JSON file. Plugins are loaded only from the root of the plugin directory and any subdirectories are not searched. You may include as many plugin files as needed for your job, and each plugin file may contain as many procedure classes as you wish so long as each class is registered in a `register()` method.
 
 Your plugin must define a class that implements the `ProcedureInterface` protocol which is found in the package's source files at 
 `\src\banffprocessor\procedures\procedure_interface.py`. Your implementing class must have the exact same attribute names and function signatures as the interface does. Here is an example of a plugin that implements the protocol:
@@ -327,7 +325,7 @@ One controlid may be used as many times as needed per-`targetfile`. If a control
   - Filters `targetfile` by removing any entries with a `unit_id` that appears in the `outreject` table
   - `value` - The text 'True' or 'False', indicating if the control should be applied or not
   - For one `controlid`, only one EXCLUDE_REJECTED control may be used per-`targetfile`
-  - __NOTE__ Errorloc and Prorate each produce slightly `outreject` files.
+  - __NOTE__ Errorloc and Prorate each produce slightly different `outreject` files.
     - Errorloc: `outreject`, produced by the current errorloc call, overwrites any existing `outreject` file. The contents of `outreject` are also appended to `outreject_all`.
     - Prorate: The contents of the `outreject` dataset produced by the current prorate call are appended to `outreject_all` and also appended to the existing `outreject` dataset (or just set as the `outreject` table if one does not yet exist).
 - EDIT_GROUP_FILTER
@@ -343,7 +341,6 @@ One controlid may be used as many times as needed per-`targetfile`. If a control
 |--|--|
 |status_log|Contains all produced `outstatus` files appended in order|
 |indata|The input data to the current job step. Alias: imputed_file|
-|indata_aux|Auxiliary input data.|
 |indata_hist|Historic input data.|
 |instatus|The input status data to the current job step. Alias: status_file|
 |instatus_hist|Historic status data.|

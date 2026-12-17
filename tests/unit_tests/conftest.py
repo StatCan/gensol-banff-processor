@@ -5,6 +5,8 @@ import duckdb
 import pytest
 import logging
 
+from collections.abc import Generator
+
 from banffprocessor.processor_data import ProcessorData
 from banffprocessor.processor_input import ProcessorInput
 from banffprocessor.processor_logger import *
@@ -105,10 +107,10 @@ def base_weights_list(dbconn=duckdb) -> list[Weights]:
 
 def base_algorithms_list(dbconn=duckdb) -> list[Algorithms]:
     return [
-        Algorithms("CUST_CURREG", "", "1", "LR", dbconn=dbconn),
-        Algorithms("CUST_PREMEAN", "", "2", "EF", dbconn=dbconn),
-        Algorithms("CUST_PREAUX", "", "3", "LR", dbconn=dbconn),
-        Algorithms("TESTALGO", "", "4", "LR", dbconn=dbconn),
+        Algorithms("CUST_CURREG", "C", "1", "LR", dbconn=dbconn),
+        Algorithms("CUST_PREMEAN", "M", "2", "EF", dbconn=dbconn),
+        Algorithms("CUST_PREAUX", "A", "3", "LR", dbconn=dbconn),
+        Algorithms("TESTALGO", "T", "4", "LR", dbconn=dbconn),
     ]
 
 def base_estimators_list(dbconn=duckdb) -> list[Estimators]:
@@ -146,9 +148,9 @@ def base_massimputationspecs_list(dbconn=duckdb) -> list[Massimputationspecs]:
                                          mustimputeid=str(x), dbconn=dbconn) for x in range(1,6)]
 
 def base_outlierspecs_list(dbconn=duckdb) -> list[Outlierspecs]:
-    methods = ["Historic", "Ratio", "Sigmagap", "Current"]
+    methods = ["HB", "SG"]
     return [Outlierspecs(specid=Outlierspecs.__name__ + str(x),
-                                  method=methods[x % 4], dbconn=dbconn) for x in range(1,6)]
+                                  method=methods[x % 2], dbconn=dbconn) for x in range(1,6)]
 
 def base_proratespecs_list(dbconn=duckdb) -> list[Proratespecs]:
     return [Proratespecs(specid=Proratespecs.__name__ + str(x), dbconn=dbconn) for x in range(1,6)]
@@ -207,7 +209,12 @@ def processor_input_dummy() -> ProcessorInput:
     return ProcessorInput(job_id="j1", unit_id="abcd", input_folder="./")
 
 def pyarrow_test_table() -> pa.Table:
-    return pa.table({"test": [1,2,3], "other": ["a", "b", "c"]})
+    return pa.table(
+        {
+            "test": pa.array([1,2,3], pa.int32()),
+            "other": pa.array(["a", "b", "c"], pa.large_string()),
+        }
+    )
 
 #region Fixtures
 
@@ -234,8 +241,19 @@ def session_processor_data() -> ProcessorData:
 #region Metadata Fixtures
 
 @pytest.fixture()
-def empty_metaobjects() -> MetaObjects:
-    return base_metaobjects()
+def empty_metaobjects(db_conn=None) -> Generator[MetaObjects]:
+    # TODO: Really need to work out a better method of dealing with db connections
+    # between test functions to avoid environmental failures in the test pipeline.
+    # Maybe create 1 session-scoped connection to re-use and then just de-register
+    # function-scoped tables after they are finished with in a try...yield
+
+    # This fixture is default-scoped to "function" so try creating a unique db for each
+    conn = db_conn or duckdb.connect(":memory:")
+
+    try:
+        yield base_metaobjects(dbconn=conn)
+    finally:
+        conn.close()
 
 @pytest.fixture(scope="session")
 def full_metaobjects():

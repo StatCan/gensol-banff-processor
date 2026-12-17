@@ -61,7 +61,7 @@ class RoundData:
                 log_lcl.info(msg)
                 duckdb.sql(f"UPDATE {temp_table} SET {roundspec_list[0]} = Round({roundspec_list[0]},{roundspec_list[1]})")
 
-            processor_data.outdata = duckdb.sql(f"SELECT {processor_data.input_params.unit_id}, {','.join(variable_list)} from {temp_table}").arrow()
+            processor_data.outdata = duckdb.sql(f"SELECT {processor_data.input_params.unit_id}, {','.join(variable_list)} from {temp_table}").to_arrow_table()
 
             return 0
 
